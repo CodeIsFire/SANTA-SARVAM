@@ -24,7 +24,7 @@ const sarvamFake = (over: { prism?: () => Response; dictate?: object } = {}) =>
     if (r.url.endsWith('/text-to-speech')) return Response.json({ audios: [btoa('sound')] });
     const body = r.body as { response_format?: object };
     return body.response_format
-      ? chat({ summary: 'Doctor soon', items: [{ text: 'Doctor visit', event_date: '2026-12-31', remind: 'after', reminder_line: 'Ask Maa.' }], ask_next: [] })
+      ? chat({ summary: 'Doctor soon', items: [{ text: 'Doctor visit', event_date: '2026-12-31', day_words: 'Thursday', remind: 'after', reminder_line: 'Ask Maa.' }], ask_next: [] })
       : chat('Maa has a doctor visit on Thursday.');
   });
 
@@ -238,6 +238,14 @@ describe('before you call', () => {
     await brief(c);
     expect(f.sent).toHaveLength(2);
     expect((await (await c.call("GET", first.audioUrl)).arrayBuffer()).byteLength).toBe(5);
+  });
+
+  test('a summary is used only when its note had no items', async () => {
+    const f = sarvamFake();
+    const c = await withMaa({ fetch: f.fetch });
+    await c.save();
+    await c.save({ summary: 'She sounded cheerful.', items: [], askNext: [] });
+    expect((await brief(c)).sources.map((s) => s.text)).toEqual(['Doctor visit', 'She sounded cheerful.']);
   });
 
   test('with no notes there is nothing to make up', async () => {

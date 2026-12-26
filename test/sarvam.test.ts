@@ -86,7 +86,7 @@ describe('errors', () => {
 });
 
 describe('Sarvam 105B', () => {
-  const item = (over = {}) => ({ text: 'Doctor visit', event_date: '2026-12-31', remind: 'after', reminder_line: 'Ask Maa about the doctor.', ...over });
+  const item = (over = {}) => ({ text: 'Doctor visit', event_date: '2026-12-31', day_words: 'Thursday', remind: 'after', reminder_line: 'Ask Maa about the doctor.', ...over });
   const reply = (over = {}) => ({ summary: 'Knee pain is back.', items: [item()], ask_next: ['How is the knee?'], ...over });
   const run = (cfg: Parameters<typeof understand>[0], note = 'Doctor on Thursday') =>
     understand(cfg, { note, person: 'Maa', lang: 'en', now: NOW, tz: 'Asia/Kolkata' });
@@ -110,18 +110,43 @@ describe('Sarvam 105B', () => {
     expect(JSON.parse(user!.content).note).toBe(note);
   });
 
-  test.each(['2026-12-20', '2026-02-31', '2027-02-31', 'Thursday', ''])('date %j is dropped', async (event_date) => {
-    const { cfg } = setup(() => chat(reply({ items: [item({ event_date })] })));
-    expect((await run(cfg)).items[0]!.eventDate).toBeNull();
+  test.each(['2026-12-20', '2026-02-31', '2027-02-31', 'soon', ''])('date %j is dropped', async (event_date) => {
+    const { cfg } = setup(() => chat(reply({ items: [item({ event_date, day_words: 'last week' })] })));
+    expect((await run(cfg, 'It was last week')).items[0]!.eventDate).toBeNull();
   });
 
-  test('today is a valid date', async () => {
-    const { cfg } = setup(() => chat(reply({ items: [item({ event_date: '2026-12-26' })] })));
-    expect((await run(cfg)).items[0]!.eventDate).toBe('2026-12-26');
+  const dateFor = async (note: string, day_words: string, event_date: string) =>
+    (await run(setup(() => chat(reply({ items: [item({ event_date, day_words })] }))).cfg, note)).items[0]!.eventDate;
+
+  test.each([
+    ['today is kept', 'Exam today', 'today', '2026-12-26', '2026-12-26'],
+    ['a wrong weekday is corrected', 'She flies on Friday', 'on Friday', '2026-12-29', '2027-01-01'],
+    ['a missing date is filled from the weekday', 'She flies on Friday', 'Friday', '', '2027-01-01'],
+    ['Hindi weekdays count too', 'मंगलवार को blood test है', 'मंगलवार', '2026-12-31', '2026-12-29'],
+    ['a later week is kept if the weekday fits', 'Friday after next', 'Friday after next', '2027-01-08', '2027-01-08'],
+    ['a plain weekday means the nearest one', 'शुक्रवार को function है', 'शुक्रवार', '2027-01-08', '2027-01-01'],
+    ["the same weekday as today means next week", 'Saturday को मिलेंगे', 'Saturday', '2026-12-28', '2027-01-02'],
+    ['a day the note never mentions is dropped', 'He moved into the new flat', 'today', '2026-12-26', null],
+    ['no words means no date', 'He moved into the new flat', '', '2026-12-26', null],
+  ])('%s', async (_name, note, words, given, expected) => {
+    expect(await dateFor(note, words, given)).toBe(expected);
+  });
+
+  test('repeated items and questions are shown once', async () => {
+    const { cfg } = setup(() => chat(reply({ items: [item(), item({ text: 'doctor visit.' }), item({ text: 'New phone' })], ask_next: ['How is it?', 'How is it?'] })));
+    const out = await run(cfg);
+    expect(out.items.map((i) => i.text)).toEqual(['Doctor visit', 'New phone']);
+    expect(out.askNext).toEqual(['How is it?']);
+  });
+
+  test('reasoning is off, because it makes structured replies repeat and plain ones run out of room', async () => {
+    const { cfg, sent } = setup(() => chat(reply()));
+    await run(cfg);
+    expect((sent[0]!.body as { reasoning_effort: string }).reasoning_effort).toBe('none');
   });
 
   test('keeps at most 3 questions and 6 items, without blanks', async () => {
-    const { cfg } = setup(() => chat(reply({ ask_next: ['a', ' ', 'b', 'c', 'd'], items: [item({ text: ' ' }), ...Array(9).fill(item())] })));
+    const { cfg } = setup(() => chat(reply({ ask_next: ['a', ' ', 'b', 'c', 'd'], items: [item({ text: ' ' }), ...Array.from({ length: 9 }, (_, n) => item({ text: `Fact ${n}` }))] })));
     const out = await run(cfg);
     expect(out.askNext).toEqual(['a', 'b', 'c']);
     expect(out.items).toHaveLength(6);

@@ -28,6 +28,29 @@ export function isDate(value: unknown): value is string {
   return !Number.isNaN(t) && new Date(t).toISOString().slice(0, 10) === value;
 }
 
+const WEEKDAYS = [
+  /\bsunday\b|रविवार|इतवार|संडे/i,
+  /\bmonday\b|सोमवार|मंडे/i,
+  /\btuesday\b|मंगलवार|ट्यूसडे/i,
+  /\bwednesday\b|बुधवार|वेडनेसडे/i,
+  /\bthursday\b|गुरुवार|गुरूवार|बृहस्पतिवार|वीरवार|थर्सडे/i,
+  /\bfriday\b|शुक्रवार|फ्राइडे/i,
+  /\bsaturday\b|शनिवार|सैटरडे/i,
+];
+
+/**
+ * Makes a date agree with the weekday someone said. Models sometimes miscount days,
+ * so "Friday" becomes the nearest coming Friday, unless the words point to a later one.
+ */
+export function matchWeekday(date: string | null, words: string, today: string): string | null {
+  const said = WEEKDAYS.flatMap((w, i) => (w.test(words) ? [i] : []));
+  if (said.length !== 1) return date;
+  const weekday = (d: string) => new Date(`${d}T00:00:00Z`).getUTCDay();
+  const later = /\b(next|after|following)\b|अगले|अगली|बाद/i.test(words);
+  if (date && weekday(date) === said[0] && (later || date === today)) return date;
+  return addDays(today, (said[0]! - weekday(today) + 7) % 7 || 7);
+}
+
 export const tomorrowEvening = (now: number, tz: string): number => atHour(addDays(localDate(now, tz), 1), EVENING, tz);
 
 /** The instant when clocks in `tz` show `hour`:00 on `date`. */

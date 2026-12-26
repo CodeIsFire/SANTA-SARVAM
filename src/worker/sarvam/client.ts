@@ -39,8 +39,10 @@ export async function chat(cfg: SarvamConfig, messages: Message[], schema?: { na
     model: 'sarvam-105b',
     messages,
     temperature: 0.2,
-    reasoning_effort: 'low',
-    max_tokens: 4000,
+    // Measured on 2026-12-26: with a strict schema the model never reasons, and any other setting made it
+    // repeat items. In plain text it reasoned for 8 to 11 s and hit the token limit.
+    reasoning_effort: 'none',
+    max_tokens: 2000,
     ...(schema && { response_format: { type: 'json_schema', json_schema: { ...schema, strict: true } } }),
   });
   const data = await res.json<{ choices?: { finish_reason?: string; message?: { content?: string | null } }[] }>();
