@@ -9,6 +9,8 @@ export default defineConfig({
         bindings: {
           TEST_MIGRATIONS: await readD1Migrations('./migrations'),
           SARVAM_API_KEY: 'test-key',
+          VAPID_PUBLIC_KEY: 'test-public',
+          VAPID_PRIVATE_KEY: 'test-private',
           VAPID_SUBJECT: 'https://example.com',
         },
       },

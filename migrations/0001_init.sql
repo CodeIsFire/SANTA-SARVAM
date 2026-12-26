@@ -69,11 +69,14 @@ CREATE TABLE push_subs (
 );
 CREATE INDEX push_subs_space ON push_subs(space_id);
 
+-- Text Bulbul may be asked to speak. bytes is filled on first play.
 CREATE TABLE audio_cache (
-  key TEXT PRIMARY KEY,
+  key TEXT NOT NULL,
   space_id TEXT NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
-  bytes BLOB NOT NULL,
-  created_at INTEGER NOT NULL
+  text TEXT NOT NULL,
+  lang TEXT NOT NULL,
+  bytes BLOB,
+  PRIMARY KEY (space_id, key)
 );
 
 -- Dictate jobs in progress, so only the space that made one can read it

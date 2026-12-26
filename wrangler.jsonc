@@ -11,6 +11,7 @@
     // database_id is filled in when the remote database is created
     { "binding": "DB", "database_name": "ghar-ki-baat", "database_id": "local", "migrations_dir": "migrations" }
   ],
+  "secrets": { "required": ["SARVAM_API_KEY", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY", "VAPID_SUBJECT"] },
   "triggers": { "crons": ["* * * * *"] },
   "observability": { "enabled": true }
 }

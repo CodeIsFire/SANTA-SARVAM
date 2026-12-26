@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "vite build",
     "test": "vitest run",
-    "check": "wrangler types > /dev/null && tsc -p tsconfig.json && tsc -p tsconfig.app.json",
+    "check": "wrangler types > /dev/null 2>&1 && tsc -p tsconfig.json && tsc -p tsconfig.app.json",
     "db:local": "wrangler d1 migrations apply ghar-ki-baat --local",
     "db:remote": "wrangler d1 migrations apply ghar-ki-baat --remote",
     "deploy": "vite build && wrangler deploy"
