@@ -31,7 +31,8 @@ async function request(cfg: SarvamConfig, body: object): Promise<Uint8Array<Arra
   const res = await sarvam(cfg, 'POST', '/text-to-speech', { ...body, output_audio_codec: 'mp3' });
   const audio = (await res.json<{ audios?: string[] }>()).audios?.[0];
   if (!audio) throw new SarvamError('bad_output', 200);
-  return Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
+  // Built in, so a long brief stays within the processing time of a free Worker.
+  return (Uint8Array as unknown as { fromBase64(s: string): Uint8Array<ArrayBuffer> }).fromBase64(audio);
 }
 
 /** Another voice or model cannot help when the account itself is refused. */
