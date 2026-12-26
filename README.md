@@ -58,8 +58,8 @@ One Cloudflare Worker serves the app and API, stores data in D1, and checks for 
 npx wrangler login
 npx wrangler d1 create ghar-ki-baat     # put the id in wrangler.jsonc
 npm run db:remote
-npx wrangler secret bulk .dev.vars
-npm run deploy
+npm run build
+npx wrangler deploy --secrets-file .dev.vars   # first time; later: npm run deploy
 ```
 
 ## Limits

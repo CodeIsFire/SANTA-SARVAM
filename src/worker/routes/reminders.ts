@@ -20,7 +20,15 @@ export const audio = new Hono<AppEnv>().get('/:key', async (c) => {
     bytes = await speak(await sarvamFor(c), row.text, row.lang);
     await c.env.DB.prepare('UPDATE audio_cache SET bytes = ? WHERE key = ? AND space_id = ?').bind(bytes, ...where).run();
   }
-  return c.body(bytes, 200, { 'content-type': 'audio/mpeg', 'cache-control': 'private, max-age=86400' });
+  const headers = { 'content-type': 'audio/mpeg', 'cache-control': 'private, max-age=86400', 'accept-ranges': 'bytes' };
+  // Safari plays audio only from a server that answers range requests.
+  const range = /^bytes=(\d+)-(\d*)$/.exec(c.req.header('range') ?? '');
+  if (!range) return c.body(bytes, 200, headers);
+  const size = bytes.length;
+  const from = Number(range[1]);
+  const to = Math.min(range[2] ? Number(range[2]) : size - 1, size - 1);
+  if (from > to) return c.body(null, 416, { 'content-range': `bytes */${size}` });
+  return c.body(bytes.slice(from, to + 1), 206, { ...headers, 'content-range': `bytes ${from}-${to}/${size}` });
 });
 
 interface Reminder { id: string; person_id: string; item_id: string | null; kind: string; line: string; lang: Lang; due_at: number; item: string | null }

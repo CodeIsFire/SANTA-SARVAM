@@ -202,6 +202,21 @@ describe('reminders', () => {
   });
 });
 
+test.each([
+  ['bytes=0-1', 206, 'so', 'bytes 0-1/5'],
+  ['bytes=2-', 206, 'und', 'bytes 2-4/5'],
+  ['bytes=0-99', 206, 'sound', 'bytes 0-4/5'],
+  ['bytes=9-', 416, '', 'bytes */5'],
+])('iPhones can ask for part of the audio: %s', async (range, status, body, contentRange) => {
+  const c = await withMaa({ fetch: sarvamFake().fetch });
+  await c.save(draft({ remindAt: NOW }));
+  const { audioUrl } = await (await c.call('GET', `/api/reminders/${(await c.home()).due[0]!.id}`)).json<{ audioUrl: string }>();
+  const res = await c.call('GET', audioUrl, undefined, { range });
+  expect(res.status).toBe(status);
+  expect(res.headers.get('content-range')).toBe(contentRange);
+  expect(new TextDecoder().decode(await res.arrayBuffer())).toBe(body);
+});
+
 describe('before you call', () => {
   const brief = async (c: Awaited<ReturnType<typeof withMaa>>) =>
     (await c.call('POST', `/api/people/${c.id}/brief`)).json<{ text: string; sources: { text: string }[]; audioUrl: string }>();

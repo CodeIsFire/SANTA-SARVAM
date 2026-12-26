@@ -11,11 +11,11 @@ export function client(opts: { now?: () => number; fetch?: typeof fetch } = {}) 
     fetch: opts.fetch ?? (async () => { throw new Error('unexpected outbound request'); }),
   });
   let cookie = '';
-  const call = async (method: string, path: string, body?: unknown) => {
+  const call = async (method: string, path: string, body?: unknown, extra: Record<string, string> = {}) => {
     const form = body instanceof FormData;
     const res = await app.request(path, {
       method,
-      headers: { ...(cookie && { cookie }), ...(body && !form ? { 'content-type': 'application/json' } : {}) },
+      headers: { ...extra, ...(cookie && { cookie }), ...(body && !form ? { 'content-type': 'application/json' } : {}) },
       body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     }, env);
     const set = res.headers.get('set-cookie');
