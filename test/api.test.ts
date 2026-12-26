@@ -199,6 +199,15 @@ describe('reminders', () => {
     }
     expect(f.sent).toHaveLength(1);
     expect(f.sent[0]!.body).toMatchObject({ text: 'Ask Maa about the doctor.' });
+    // As text, because D1 turns bytes into a list of numbers, which is slow for a long brief.
+    expect((await env.DB.prepare('SELECT typeof(bytes) t FROM audio_cache').first<{ t: string }>())!.t).toBe('text');
+  });
+
+  test('audio saved as bytes by an earlier version still plays', async () => {
+    const c = await due();
+    const { audioUrl } = await (await c.call('GET', `/api/reminders/${c.rid}`)).json<{ audioUrl: string }>();
+    await env.DB.prepare('UPDATE audio_cache SET bytes = ?').bind(new TextEncoder().encode('old')).run();
+    expect(await (await c.call('GET', audioUrl)).text()).toBe('old');
   });
 });
 

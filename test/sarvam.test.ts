@@ -215,7 +215,7 @@ describe('Bulbul', () => {
   const sound = () => Response.json({ audios: [btoa('mp3!')] });
   type Said = { model: string; text: string; speaker: string; language_code: string };
   const said = (s: Sent) => s.body as Said;
-  const heard = async (cfg: Parameters<typeof speak>[0], tone: (typeof TONES)[number] = 'gentle') => new TextDecoder().decode(await speak(cfg, 'x', 'hi', tone));
+  const heard = async (cfg: Parameters<typeof speak>[0], tone: (typeof TONES)[number] = 'gentle') => atob(await speak(cfg, 'x', 'hi', tone));
 
   test('v4 Pro speaks, as MP3, in the right language', async () => {
     const { cfg, sent } = setup(sound);

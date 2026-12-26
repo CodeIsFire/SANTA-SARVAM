@@ -27,19 +27,18 @@ const TAG: Record<Tone, string> = { gentle: '<sad> ', encouraging: '<happy> ', c
 const PRO_LIMIT = 500;
 const PRO_TIMEOUT = 15_000;
 
-async function request(cfg: SarvamConfig, body: object): Promise<Uint8Array<ArrayBuffer>> {
+async function request(cfg: SarvamConfig, body: object): Promise<string> {
   const res = await sarvam(cfg, 'POST', '/text-to-speech', { ...body, output_audio_codec: 'mp3' });
   const audio = (await res.json<{ audios?: string[] }>()).audios?.[0];
   if (!audio) throw new SarvamError('bad_output', 200);
-  // Built in, so a long brief stays within the processing time of a free Worker.
-  return (Uint8Array as unknown as { fromBase64(s: string): Uint8Array<ArrayBuffer> }).fromBase64(audio);
+  return audio;
 }
 
 /** Another voice or model cannot help when the account itself is refused. */
 const hopeless = (e: unknown) => e instanceof SarvamError && (e.code === 'credits' || e.code === 'auth');
 
-/** Speech as MP3: Bulbul v4 Pro for its feeling, or v4 Flash if Pro is busy, slow or not available. */
-export async function speak(cfg: SarvamConfig, words: string, lang: Lang, tone: Tone): Promise<Uint8Array<ArrayBuffer>> {
+/** Speech as MP3 in base64: Bulbul v4 Pro for its feeling, or v4 Flash if Pro is busy, slow or not available. */
+export async function speak(cfg: SarvamConfig, words: string, lang: Lang, tone: Tone): Promise<string> {
   // Brackets would be taken as directions for the voice.
   const text = words.replace(/[<>[\]]/g, ' ').replace(/\s+/g, ' ').trim();
   const { speaker, pace, temperature } = VOICES[lang][tone];

@@ -11,15 +11,20 @@ export async function audioUrl(c: Context<AppEnv>, key: string, text: string, la
   return `/api/audio/${key}`;
 }
 
+/** Built in, so a long brief stays within the processing time of a free Worker. */
+const fromBase64 = (s: string) => (Uint8Array as unknown as { fromBase64(s: string): Uint8Array<ArrayBuffer> }).fromBase64(s);
+
 export const audio = new Hono<AppEnv>().get('/:key', async (c) => {
   const where = [c.req.param('key'), c.var.space.id];
-  const row = await c.env.DB.prepare('SELECT text, lang, tone, bytes FROM audio_cache WHERE key = ? AND space_id = ?').bind(...where).first<{ text: string; lang: Lang; tone: Tone; bytes: number[] | null }>();
+  const row = await c.env.DB.prepare('SELECT text, lang, tone, bytes FROM audio_cache WHERE key = ? AND space_id = ?').bind(...where).first<{ text: string; lang: Lang; tone: Tone; bytes: string | number[] | null }>();
   if (!row) throw notFound();
-  let bytes = row.bytes && new Uint8Array(row.bytes);
-  if (!bytes) {
-    bytes = await speak(await sarvamFor(c), row.text, row.lang, row.tone);
-    await c.env.DB.prepare('UPDATE audio_cache SET bytes = ? WHERE key = ? AND space_id = ?').bind(bytes, ...where).run();
+  let saved = row.bytes;
+  if (!saved) {
+    saved = await speak(await sarvamFor(c), row.text, row.lang, row.tone);
+    await c.env.DB.prepare('UPDATE audio_cache SET bytes = ? WHERE key = ? AND space_id = ?').bind(saved, ...where).run();
   }
+  // Audio saved before 2026-12-27 is a list of bytes.
+  const bytes = typeof saved === 'string' ? fromBase64(saved) : new Uint8Array(saved);
   const headers = { 'content-type': 'audio/mpeg', 'cache-control': 'private, max-age=86400', 'accept-ranges': 'bytes' };
   // Safari plays audio only from a server that answers range requests.
   const range = /^bytes=(\d+)-(\d*)$/.exec(c.req.header('range') ?? '');
