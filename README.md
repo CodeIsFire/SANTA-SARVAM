@@ -2,6 +2,8 @@
 
 **Speak a note after a call. Hear what to ask before the next one.**
 
+**Try it: https://ghar-ki-baat.santashomeforsarvam.workers.dev** (no sign-up; choose "Try it with a sample family")
+
 You talk to Maa. She mentions her knee, a doctor on Thursday, and new tomato plants. A week later you call again and remember none of it.
 
 Ghar Ki Baat closes that gap. After a call, you speak for a few seconds. It remembers what mattered, reminds you aloud when it is time, and briefs you before you call again.
