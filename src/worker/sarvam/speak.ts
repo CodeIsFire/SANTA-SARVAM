@@ -3,7 +3,7 @@ import { sarvam, type SarvamConfig, SarvamError } from './client';
 
 interface Voice { speaker: string; pace: number; temperature: number }
 
-/** Bulbul has no setting for emotion, so each tone is a style of the same speaker, with its own speed and liveliness. */
+/** Each tone is a style of the same speaker, with its own speed. `temperature` matters only to Flash. */
 const VOICES: Record<Lang, Record<Tone, Voice>> = {
   hi: {
     gentle: { speaker: 'simran_hi_latenight', pace: 0.95, temperature: 0.5 },
@@ -19,19 +19,46 @@ const VOICES: Record<Lang, Record<Tone, Voice>> = {
   },
 };
 
-/** Bulbul speech as MP3. */
-export async function speak(cfg: SarvamConfig, text: string, lang: Lang, tone: Tone): Promise<Uint8Array<ArrayBuffer>> {
+/**
+ * Feeling for v4 Pro. Checked by transcribing its audio on 2026-12-27: only happy, sad, angry and whisper are performed.
+ * It reads any other tag out loud ("less than gentle, greater than") and does not warn, so test before adding one.
+ */
+const TAG: Record<Tone, string> = { gentle: '<sad> ', encouraging: '<happy> ', cheerful: '<happy> ', warm: '' };
+const PRO_LIMIT = 500;
+const PRO_TIMEOUT = 15_000;
+
+async function request(cfg: SarvamConfig, body: object): Promise<Uint8Array<ArrayBuffer>> {
+  const res = await sarvam(cfg, 'POST', '/text-to-speech', { ...body, output_audio_codec: 'mp3' });
+  const audio = (await res.json<{ audios?: string[] }>()).audios?.[0];
+  if (!audio) throw new SarvamError('bad_output', 200);
+  return Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
+}
+
+/** Another voice or model cannot help when the account itself is refused. */
+const hopeless = (e: unknown) => e instanceof SarvamError && (e.code === 'credits' || e.code === 'auth');
+
+/** Speech as MP3: Bulbul v4 Pro for its feeling, or v4 Flash if Pro is busy, slow or not available. */
+export async function speak(cfg: SarvamConfig, words: string, lang: Lang, tone: Tone): Promise<Uint8Array<ArrayBuffer>> {
+  // Brackets would be taken as directions for the voice.
+  const text = words.replace(/[<>[\]]/g, ' ').replace(/\s+/g, ' ').trim();
+  const { speaker, pace, temperature } = VOICES[lang][tone];
+  const language_code = `${lang}-IN`;
+  const acted = TAG[tone] + text;
+  if (acted.length <= PRO_LIMIT) {
+    const impatient: SarvamConfig = { ...cfg, fetch: (url, init) => cfg.fetch(url, { ...init, signal: AbortSignal.timeout(PRO_TIMEOUT) }) };
+    try {
+      return await request(impatient, { model: 'bulbul:v4-pro', text: acted, language_code, speaker, pace });
+    } catch (e) {
+      if (hopeless(e)) throw e;
+      console.warn('bulbul pro', e instanceof SarvamError ? e.status : 'no answer');
+    }
+  }
+  const flash = (v: Voice) => request(cfg, { model: 'bulbul:v4-flash', text, language_code, ...v });
   try {
-    const res = await sarvam(cfg, 'POST', '/text-to-speech', {
-      model: 'bulbul:v4-flash', text, language_code: `${lang}-IN`, ...VOICES[lang][tone], output_audio_codec: 'mp3',
-    });
-    const audio = (await res.json<{ audios?: string[] }>()).audios?.[0];
-    if (!audio) throw new SarvamError('bad_output', 200);
-    return Uint8Array.from(atob(audio), (c) => c.charCodeAt(0));
+    return await flash({ speaker, pace, temperature });
   } catch (e) {
     // The words matter more than the style.
-    const styleMayBeTheProblem = e instanceof SarvamError && (e.code === 'failed' || e.code === 'bad_output');
-    if (tone === 'warm' || !styleMayBeTheProblem) throw e;
-    return speak(cfg, text, lang, 'warm');
+    if (tone === 'warm' || !(e instanceof SarvamError) || (e.code !== 'failed' && e.code !== 'bad_output')) throw e;
+    return flash(VOICES[lang].warm);
   }
 }

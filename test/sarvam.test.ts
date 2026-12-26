@@ -213,14 +213,24 @@ describe('tone of voice', () => {
 
 describe('Bulbul', () => {
   const sound = () => Response.json({ audios: [btoa('mp3!')] });
-  const voice = (s: Sent) => (s.body as { speaker: string }).speaker;
+  type Said = { model: string; text: string; speaker: string; language_code: string };
+  const said = (s: Sent) => s.body as Said;
+  const heard = async (cfg: Parameters<typeof speak>[0], tone: (typeof TONES)[number] = 'gentle') => new TextDecoder().decode(await speak(cfg, 'x', 'hi', tone));
 
-  test('returns decoded MP3 in the right language', async () => {
+  test('v4 Pro speaks, as MP3, in the right language', async () => {
     const { cfg, sent } = setup(sound);
-    expect(new TextDecoder().decode(await speak(cfg, 'नमस्ते', 'hi', 'warm'))).toBe('mp3!');
-    expect(sent[0]!.body).toMatchObject({ model: 'bulbul:v4-flash', language_code: 'hi-IN', output_audio_codec: 'mp3' });
+    expect(await heard(cfg, 'warm')).toBe('mp3!');
+    expect(sent[0]!.body).toMatchObject({ model: 'bulbul:v4-pro', language_code: 'hi-IN', output_audio_codec: 'mp3' });
     await speak(cfg, 'Hello', 'en', 'warm');
-    expect(sent[1]!.body).toMatchObject({ language_code: 'en-IN' });
+    expect(said(sent[1]!).language_code).toBe('en-IN');
+  });
+
+  test('uses only emotion tags that are performed, never read out', async () => {
+    const { cfg, sent } = setup(sound);
+    for (const lang of ['hi', 'en'] as const) for (const t of TONES) await speak(cfg, 'Hello', lang, t);
+    const texts = sent.map((s) => said(s).text);
+    expect(texts.slice(0, 4)).toEqual(['<sad> Hello', '<happy> Hello', '<happy> Hello', 'Hello']);
+    expect(texts.slice(4)).toEqual(texts.slice(0, 4));
   });
 
   test.each(['hi', 'en'] as const)('every tone sounds different in %s', async (lang) => {
@@ -229,11 +239,34 @@ describe('Bulbul', () => {
     expect(new Set(sent.map((s) => JSON.stringify(s.body))).size).toBe(TONES.length);
   });
 
-  test('a styled voice that fails is replaced by the warm one', async () => {
-    const { cfg, sent } = setup((_r, n) => (n === 1 ? new Response('', { status: 400 }) : sound()));
-    expect(new TextDecoder().decode(await speak(cfg, 'x', 'hi', 'gentle'))).toBe('mp3!');
-    expect(sent).toHaveLength(2);
-    expect(voice(sent[1]!)).not.toBe(voice(sent[0]!));
+  test('brackets in a note cannot act as tags', async () => {
+    const { cfg, sent } = setup(sound);
+    await speak(cfg, 'Ask Maa [LAUGH] about <angry> Papa', 'en', 'warm');
+    expect(said(sent[0]!).text).toBe('Ask Maa LAUGH about angry Papa');
+  });
+
+  test.each([422, 500, 429])('if Pro answers %i, v4 Flash says the same words without tags', async (status) => {
+    const { cfg, sent } = setup((r) => (said(r).model === 'bulbul:v4-pro' ? new Response('', { status, headers: { 'retry-after': '0' } }) : sound()));
+    expect(await heard(cfg)).toBe('mp3!');
+    expect(said(sent.at(-1)!)).toMatchObject({ model: 'bulbul:v4-flash', text: 'x', speaker: said(sent[0]!).speaker });
+  });
+
+  test('if Pro never answers, Flash takes over', async () => {
+    const { cfg } = setup((r) => { if (said(r).model === 'bulbul:v4-pro') throw new DOMException('slow', 'TimeoutError'); return sound(); });
+    expect(await heard(cfg)).toBe('mp3!');
+  });
+
+  test('text too long for Pro goes to Flash', async () => {
+    const { cfg, sent } = setup(sound);
+    await speak(cfg, 'x'.repeat(498), 'en', 'gentle');
+    expect(sent.map((s) => said(s).model)).toEqual(['bulbul:v4-flash']);
+  });
+
+  test('a styled voice that fails everywhere is replaced by the warm one', async () => {
+    const { cfg, sent } = setup((_r, n) => (n < 3 ? new Response('', { status: 400 }) : sound()));
+    expect(await heard(cfg)).toBe('mp3!');
+    expect(said(sent[2]!).model).toBe('bulbul:v4-flash');
+    expect(said(sent[2]!).speaker).not.toBe(said(sent[0]!).speaker);
   });
 
   test('running out of credits is not retried', async () => {

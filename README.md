@@ -19,11 +19,11 @@ Built for the Sarvam Year-End Hackathon 2026, "Call Family More".
 | **Dictate** | Turns a messy Hinglish or English note into clean text, spelling your family's names correctly. Clips up to 28 seconds, jobs up to 2 minutes. | [`dictate.ts`](src/worker/sarvam/dictate.ts) |
 | **Sarvam 105B** (`sarvam-105b`) | Picks out what to remember, resolves "Thursday" to a date, suggests questions, and writes the brief before a call. | [`understand.ts`](src/worker/sarvam/understand.ts), [`brief.ts`](src/worker/sarvam/brief.ts) |
 | **Sarvam Prism** (`sarvam-prism`) | Gives a probability that each item needs a follow-up, how urgent it is, and how it should sound. | [`decide.ts`](src/worker/sarvam/decide.ts) |
-| **Bulbul** (`bulbul:v4-flash`) | Speaks reminders and briefs, in a tone that fits the news. | [`speak.ts`](src/worker/sarvam/speak.ts) |
+| **Bulbul v4 Pro** (`bulbul:v4-pro`), with v4 Flash as a fallback | Speaks reminders and briefs, in a tone that fits the news. | [`speak.ts`](src/worker/sarvam/speak.ts) |
 
 Prism's probabilities are used directly. At 0.7 or more, a reminder is suggested. At 0.3 or less, it is not. In between, the app asks you.
 
-**The voice fits the news.** Prism also picks a tone for each item: gentle for illness or loss, encouraging before an exam, cheerful for good news, warm for the rest. Each tone is a different style of the same Bulbul speaker. If there is a real chance the news is bad, it is never read cheerfully, and you can change the tone before saving.
+**The voice fits the news.** Prism also picks a tone for each item: gentle for illness or loss, encouraging before an exam, cheerful for good news, warm for the rest. Each tone is a different style of the same Bulbul speaker, performed with v4 Pro's emotion tags. If there is a real chance the news is bad, it is never read cheerfully, and you can change the tone before saving.
 
 **The phone cord** under each name shows how long it has been. It is tightly coiled when you have just spoken, and pulled flat when your usual gap has passed.
 
