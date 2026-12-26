@@ -1,4 +1,5 @@
 import type { Lang } from '../shared/types';
+import { googleKeys, retryCalendars } from './google';
 import { pushSender, type Subscription } from './push';
 import { isQuiet } from './schedule';
 
@@ -62,7 +63,12 @@ export async function runDue(env: Env, now: number, fetcher: typeof fetch): Prom
     )
     .bind(now)
     .all<{ id: string; space_id: string; person_id: string; kind: string; lang: Lang; attempts: number }>();
-  if (!due.length) return;
+  if (!due.length) {
+    // Only in a quiet minute, because sending already uses most of the time a free Worker gets.
+    const keys = googleKeys(env);
+    if (keys) await retryCalendars({ db, keys, fetch: fetcher, now });
+    return;
+  }
 
   const json = (values: string[]) => JSON.stringify([...new Set(values)]);
   const [people, subs] = await Promise.all([

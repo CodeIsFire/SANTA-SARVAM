@@ -5,7 +5,7 @@ import type { AppEnv } from './space';
 
 /** An expected failure. `code` is what the app turns into words. */
 export class ApiError extends Error {
-  constructor(readonly status: 400 | 404 | 409 | 422 | 429, readonly code: string) {
+  constructor(readonly status: 400 | 404 | 409 | 422 | 429 | 503, readonly code: string) {
     super(code);
   }
 }

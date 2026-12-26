@@ -4,3 +4,8 @@ SARVAM_API_KEY=
 VAPID_PUBLIC_KEY=
 VAPID_PRIVATE_KEY=
 VAPID_SUBJECT=https://example.com
+# Optional: Google Calendar and Google Contacts. Leave empty to hide both.
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+# Encrypts Google sign-ins. Make one with: openssl rand -base64 32
+TOKEN_KEY=

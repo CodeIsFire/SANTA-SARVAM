@@ -14,6 +14,8 @@ export interface ReminderDetail { id: string; kind: 'item' | 'nudge'; line: stri
 export interface Brief { text: string; sources: { text: string; at: number; eventDate: string | null; done: boolean }[]; audioUrl: string }
 export interface PersonInput { name: string; phone: string; lang: Lang; rhythmDays: number }
 
+export interface GoogleState { available: boolean; calendar: 'off' | 'on' | 'lost'; clientId?: string }
+
 export class Failure extends Error {
   constructor(readonly code: string) {
     super(code);
@@ -29,6 +31,8 @@ const WORDS: Record<string, string> = {
   bad_audio: 'That recording cannot be used. Keep it under 2 minutes and try again.',
   bad_phone: 'Check the phone number. Use digits, spaces and + only.',
   too_many_people: 'Your circle holds 50 people. Choose fewer, or remove someone first.',
+  google: 'Google did not answer, so nothing was changed. Try again in a minute.',
+  google_contacts: 'Google Contacts did not open. Allow pop-ups for this site and try again, or type a name instead.',
   not_found: 'This is no longer here. It may have been deleted.',
 };
 export const explain = (e: unknown): string => WORDS[e instanceof Failure ? e.code : ''] ?? 'That did not work. Try again.';
@@ -88,6 +92,8 @@ export const api = {
   reminder: (id: string) => call<ReminderDetail>('GET', `/reminders/${id}`),
   reminderDone: (id: string) => call('POST', `/reminders/${id}/done`),
   snooze: (id: string) => call<{ dueAt: number }>('POST', `/reminders/${id}/snooze`),
+  google: () => call<GoogleState>('GET', '/google'),
+  disconnectGoogle: () => call('DELETE', '/google'),
   pushKey: () => call<{ key: string }>('GET', '/push/key'),
   subscribe: (s: PushSubscriptionJSON) => call('POST', '/push/subscribe', s),
 

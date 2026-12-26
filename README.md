@@ -18,10 +18,12 @@ Built for the Sarvam Year-End Hackathon 2026, "Call Family More".
 |---|---|---|
 | **Dictate** | Turns a messy Hinglish or English note into clean text, spelling your family's names correctly. Clips up to 28 seconds, jobs up to 2 minutes. | [`dictate.ts`](src/worker/sarvam/dictate.ts) |
 | **Sarvam 105B** (`sarvam-105b`) | Picks out what to remember, resolves "Thursday" to a date, suggests questions, and writes the brief before a call. | [`understand.ts`](src/worker/sarvam/understand.ts), [`brief.ts`](src/worker/sarvam/brief.ts) |
-| **Sarvam Prism** (`sarvam-prism`) | Gives a probability that each item needs a follow-up, and how urgent it is. | [`decide.ts`](src/worker/sarvam/decide.ts) |
-| **Bulbul** (`bulbul:v4-flash`) | Speaks reminders and briefs. | [`speak.ts`](src/worker/sarvam/speak.ts) |
+| **Sarvam Prism** (`sarvam-prism`) | Gives a probability that each item needs a follow-up, how urgent it is, and how it should sound. | [`decide.ts`](src/worker/sarvam/decide.ts) |
+| **Bulbul** (`bulbul:v4-flash`) | Speaks reminders and briefs, in a tone that fits the news. | [`speak.ts`](src/worker/sarvam/speak.ts) |
 
 Prism's probabilities are used directly. At 0.7 or more, a reminder is suggested. At 0.3 or less, it is not. In between, the app asks you.
+
+**The voice fits the news.** Prism also picks a tone for each item: gentle for illness or loss, encouraging before an exam, cheerful for good news, warm for the rest. Each tone is a different style of the same Bulbul speaker. If there is a real chance the news is bad, it is never read cheerfully, and you can change the tone before saving.
 
 **The phone cord** under each name shows how long it has been. It is tightly coiled when you have just spoken, and pulled flat when your usual gap has passed.
 
@@ -31,9 +33,11 @@ Prism's probabilities are used directly. At 0.7 or more, a reminder is suggested
 - **The lock screen shows only a name.** Notes can be about health, so their content stays inside the app.
 - **It does not nag.** Quiet nudges come at most once a week per person, and suggested times avoid 9 pm to 9 am.
 - **It never listens to calls.** It hears only the note you choose to speak, and does not keep the recording.
+- **Your contacts stay yours.** You add people from your phone's contact picker (Chrome on Android) or Google Contacts. Only the ones you tick reach the server.
+- **Google Calendar is optional.** The app asks for a calendar of its own and cannot see your other events. An event says "Call Maa", never why.
 - **No account.** Each browser gets a private space. "Delete everything" in Settings removes it all.
 
-Notes and recordings are sent to Sarvam AI for processing.
+Notes and recordings are sent to Sarvam AI for processing. The [privacy page](public/privacy.html) has the details.
 
 ## Run it
 
@@ -64,9 +68,19 @@ npm run build
 npx wrangler deploy --secrets-file .dev.vars   # first time; later: npm run deploy
 ```
 
+### Google Calendar and Contacts (optional)
+
+Without these keys, both are hidden. In a [Google Cloud](https://console.cloud.google.com) project:
+
+1. Enable the Google Calendar API and the People API.
+2. Set up the consent screen for external users and publish it. While it is in testing, sign-ins expire after 7 days.
+3. Create an OAuth client of type "Web application". Add your app's address as a JavaScript origin, and the same address followed by `/api/google/callback` as a redirect URI.
+4. Put `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` and a `TOKEN_KEY` (`openssl rand -base64 32`) in `.dev.vars`, then deploy with `--secrets-file .dev.vars`.
+
 ## Limits
 
 - 60 AI calls per space and 1,500 overall each day, to protect the credits behind the public link.
 - On iPhone, notifications work only after adding the app to the home screen.
 - A browser may block sound until you touch the page, so a reminder can need a second tap.
+- Until Google reviews the app, connecting shows an "unverified app" warning and is limited to 100 people. Changes made in Google Calendar do not come back to the app.
 - Clearing browser data loses access to your circle.

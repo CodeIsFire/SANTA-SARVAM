@@ -1,7 +1,9 @@
 import { Hono } from 'hono';
 import { deleteCookie } from 'hono/cookie';
 import { ApiError } from './http';
+import { disconnect } from './google';
 import { brief } from './routes/brief';
+import { google, googleFor, keepCalendar } from './routes/google';
 import { notes } from './routes/notes';
 import { people } from './routes/people';
 import { push } from './routes/push';
@@ -32,6 +34,7 @@ export function createApp(deps: Deps) {
   });
   app.post('/space', openSpace);
   app.use(requireSpace);
+  for (const path of ['/notes', '/people/*', '/reminders/*', '/items/*', '/sample']) app.use(path, keepCalendar);
 
   app.get('/home', async (c) => {
     const db = c.env.DB;
@@ -55,6 +58,7 @@ export function createApp(deps: Deps) {
   app.route('/reminders', reminders);
   app.route('/audio', audio);
   app.route('/push', push);
+  app.route('/google', google);
 
   app.post('/items/:id/done', async (c) => {
     const id = c.req.param('id');
@@ -70,6 +74,9 @@ export function createApp(deps: Deps) {
   });
 
   app.delete('/space', async (c) => {
+    const g = googleFor(c);
+    // A problem at Google must not keep someone's notes from being deleted.
+    if (g) await disconnect(g, c.var.space.id).catch(() => console.error('google', 'not disconnected'));
     // Everything else belongs to the space and is deleted with it.
     await c.env.DB.batch([
       c.env.DB.prepare('DELETE FROM spaces WHERE id = ?').bind(c.var.space.id),

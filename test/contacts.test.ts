@@ -1,5 +1,6 @@
 import { expect, test } from 'vitest';
-import { clean } from '../src/app/contacts';
+import { clean, loadGoogleContacts } from '../src/app/contacts';
+import { fakeFetch } from './fake';
 
 test.each([
   ['an ordinary contact', { name: ['Maa'], tel: ['+91 98765 43210'] }, { name: 'Maa', phones: ['+91 98765 43210'] }],
@@ -12,4 +13,17 @@ test.each([
   ['nothing at all', { name: [''], tel: [] }, null],
 ])('%s', (_name, contact, expected) => {
   expect(clean(contact)).toEqual(expected);
+});
+
+test('Google contacts are read page by page, sorted, and keep only what is needed', async () => {
+  const f = fakeFetch((r) => new URL(r.url).searchParams.get('pageToken')
+    ? Response.json({ connections: [{ names: [{ displayName: 'Amma' }], phoneNumbers: [{ value: '99999 00000' }] }] })
+    : Response.json({ nextPageToken: 'p2', connections: [{ names: [{ displayName: 'Riya' }], emailAddresses: [{ value: 'r@example.com' }] }, { phoneNumbers: [] }] }));
+  expect(await loadGoogleContacts('token', f.fetch)).toEqual([{ name: 'Amma', phones: ['99999 00000'] }, { name: 'Riya', phones: [] }]);
+  expect(new URL(f.sent[0]!.url).searchParams.get('personFields')).toBe('names,phoneNumbers');
+  expect(f.sent[0]!.headers.get('authorization')).toBe('Bearer token');
+});
+
+test('a refusal from Google Contacts is an error, not an empty list', async () => {
+  await expect(loadGoogleContacts('token', fakeFetch(() => new Response('', { status: 403 })).fetch)).rejects.toThrow();
 });

@@ -28,3 +28,21 @@ export async function pickContacts(): Promise<Contact[]> {
   const chosen = await picker()!.select(['name', 'tel'], { multiple: true });
   return chosen.map(clean).filter((c) => c !== null);
 }
+
+/** Reads names and numbers straight from Google into this browser. They do not pass through our server. */
+export async function loadGoogleContacts(token: string, fetcher: typeof fetch = fetch): Promise<Contact[]> {
+  const found: Contact[] = [];
+  let page = '';
+  do {
+    const query = new URLSearchParams({ personFields: 'names,phoneNumbers', pageSize: '1000', ...(page && { pageToken: page }) });
+    const res = await fetcher(`https://people.googleapis.com/v1/people/me/connections?${query}`, { headers: { authorization: `Bearer ${token}` } });
+    if (!res.ok) throw new Error(`contacts ${res.status}`);
+    const data = (await res.json()) as { connections?: { names?: { displayName?: string }[]; phoneNumbers?: { value?: string }[] }[]; nextPageToken?: string };
+    for (const p of data.connections ?? []) {
+      const c = clean({ name: p.names?.map((n) => n.displayName ?? ''), tel: p.phoneNumbers?.map((n) => n.value ?? '') });
+      if (c) found.push(c);
+    }
+    page = data.nextPageToken ?? '';
+  } while (page);
+  return found.sort((a, b) => a.name.localeCompare(b.name));
+}
