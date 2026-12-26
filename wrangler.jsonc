@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "ghar-ki-baat",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    // database_id is filled in when the remote database is created
+    { "binding": "DB", "database_name": "ghar-ki-baat", "database_id": "local", "migrations_dir": "migrations" }
+  ],
+  "triggers": { "crons": ["* * * * *"] },
+  "observability": { "enabled": true }
+}

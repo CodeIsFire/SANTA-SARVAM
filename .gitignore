@@ -7,3 +7,5 @@ dist/
 .DS_Store
 fixtures/private/
 .codemap/
+worker-configuration.d.ts
+.superpowers/
