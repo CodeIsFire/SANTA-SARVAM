@@ -13,7 +13,7 @@ export interface Space {
 
 export type AppEnv = { Bindings: Env; Variables: { space: Space; deps: Deps } };
 
-const COOKIE = 'gkb';
+export const COOKIE = 'gkb';
 
 const toBase64Url = (b: Uint8Array) =>
   btoa(String.fromCharCode(...b)).replaceAll('+', '-').replaceAll('/', '_').replaceAll('=', '');

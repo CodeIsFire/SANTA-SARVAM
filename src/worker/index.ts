@@ -1,5 +1,10 @@
 import { createApp } from './app';
+import { runDue } from './reminders';
 
-const app = createApp({ now: () => Date.now(), fetch: (input, init) => fetch(input, init) });
+const fetcher: typeof fetch = (input, init) => fetch(input, init);
+const app = createApp({ now: () => Date.now(), fetch: fetcher });
 
-export default { fetch: app.fetch } satisfies ExportedHandler<Env>;
+export default {
+  fetch: app.fetch,
+  scheduled: (_event, env) => runDue(env, Date.now(), fetcher),
+} satisfies ExportedHandler<Env>;

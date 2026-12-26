@@ -1,5 +1,5 @@
 import type { DraftItem, Lang } from '../../shared/types';
-import { dayTable } from '../schedule';
+import { dayTable, isDate } from '../schedule';
 import { chat, type SarvamConfig, SarvamError } from './client';
 
 export type FoundItem = Pick<DraftItem, 'text' | 'eventDate' | 'remind' | 'reminderLine'>;
@@ -58,14 +58,6 @@ Use only what the note says. Do not add names, illnesses, dates, feelings or adv
 Do not assume anyone's gender.
 ${LANGUAGE_RULE[lang]}`;
 
-/** A real calendar date that is not before `today`, else null. */
-function futureDate(value: unknown, today: string): string | null {
-  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
-  const t = Date.parse(`${value}T00:00:00Z`);
-  if (Number.isNaN(t) || new Date(t).toISOString().slice(0, 10) !== value) return null;
-  return value >= today ? value : null;
-}
-
 const filled = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 
 export async function understand(
@@ -104,7 +96,7 @@ export async function understand(
       .slice(0, 6)
       .map((i) => ({
         text: i.text.trim(),
-        eventDate: futureDate(i.event_date, today),
+        eventDate: isDate(i.event_date) && i.event_date >= today ? i.event_date : null,
         remind: i.remind === 'before' ? 'before' : 'after',
         reminderLine: filled(i.reminder_line) ? i.reminder_line.trim() : `${input.person}: ${i.text.trim()}`,
       })),

@@ -9,6 +9,7 @@
     "check": "wrangler types > /dev/null 2>&1 && tsc -p tsconfig.json && tsc -p tsconfig.app.json",
     "db:local": "wrangler d1 migrations apply ghar-ki-baat --local",
     "db:remote": "wrangler d1 migrations apply ghar-ki-baat --remote",
+    "vapid": "node scripts/vapid.mjs",
     "deploy": "vite build && wrangler deploy"
   },
   "dependencies": {

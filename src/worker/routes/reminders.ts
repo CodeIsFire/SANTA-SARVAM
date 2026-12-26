@@ -1,0 +1,57 @@
+import { type Context, Hono } from 'hono';
+import type { Lang } from '../../shared/types';
+import { getPerson, notFound, sarvamFor } from '../http';
+import { speak } from '../sarvam/speak';
+import { tomorrowEvening } from '../schedule';
+import type { AppEnv } from '../space';
+
+/** Registers text that may be spoken and returns the address of its audio. */
+export async function audioUrl(c: Context<AppEnv>, key: string, text: string, lang: Lang): Promise<string> {
+  await c.env.DB.prepare('INSERT OR IGNORE INTO audio_cache (key, space_id, text, lang) VALUES (?, ?, ?, ?)').bind(key, c.var.space.id, text, lang).run();
+  return `/api/audio/${key}`;
+}
+
+export const audio = new Hono<AppEnv>().get('/:key', async (c) => {
+  const where = [c.req.param('key'), c.var.space.id];
+  const row = await c.env.DB.prepare('SELECT text, lang, bytes FROM audio_cache WHERE key = ? AND space_id = ?').bind(...where).first<{ text: string; lang: Lang; bytes: number[] | null }>();
+  if (!row) throw notFound();
+  let bytes = row.bytes && new Uint8Array(row.bytes);
+  if (!bytes) {
+    bytes = await speak(await sarvamFor(c), row.text, row.lang);
+    await c.env.DB.prepare('UPDATE audio_cache SET bytes = ? WHERE key = ? AND space_id = ?').bind(bytes, ...where).run();
+  }
+  return c.body(bytes, 200, { 'content-type': 'audio/mpeg', 'cache-control': 'private, max-age=86400' });
+});
+
+interface Reminder { id: string; person_id: string; item_id: string | null; kind: string; line: string; lang: Lang; due_at: number; item: string | null }
+
+async function getReminder(c: Context<AppEnv>, id: string): Promise<Reminder> {
+  const r = await c.env.DB.prepare('SELECT r.*, i.text AS item FROM reminders r LEFT JOIN items i ON i.id = r.item_id WHERE r.id = ? AND r.space_id = ?').bind(id, c.var.space.id).first<Reminder>();
+  if (!r) throw notFound();
+  return r;
+}
+
+export const reminders = new Hono<AppEnv>()
+  .get('/:id', async (c) => {
+    const r = await getReminder(c, c.req.param('id'));
+    const person = await getPerson(c, r.person_id);
+    return c.json({
+      id: r.id, kind: r.kind, line: r.line, item: r.item, dueAt: r.due_at,
+      person: { id: person.id, name: person.name, phone: person.phone },
+      audioUrl: await audioUrl(c, `r-${r.id}`, r.line, r.lang),
+    });
+  })
+  .post('/:id/done', async (c) => {
+    const r = await getReminder(c, c.req.param('id'));
+    await c.env.DB.batch([
+      c.env.DB.prepare("UPDATE reminders SET status = 'done' WHERE id = ?").bind(r.id),
+      c.env.DB.prepare('UPDATE items SET done = 1 WHERE id = ?').bind(r.item_id),
+    ]);
+    return c.json({ ok: true });
+  })
+  .post('/:id/snooze', async (c) => {
+    const r = await getReminder(c, c.req.param('id'));
+    const dueAt = tomorrowEvening(c.var.deps.now(), c.var.space.tz);
+    await c.env.DB.prepare("UPDATE reminders SET status = 'scheduled', attempts = 0, due_at = ? WHERE id = ?").bind(dueAt, r.id).run();
+    return c.json({ dueAt });
+  });

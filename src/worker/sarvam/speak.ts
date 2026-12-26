@@ -7,7 +7,7 @@ const VOICE = {
 };
 
 /** Bulbul speech as MP3. */
-export async function speak(cfg: SarvamConfig, text: string, lang: Lang): Promise<Uint8Array> {
+export async function speak(cfg: SarvamConfig, text: string, lang: Lang): Promise<Uint8Array<ArrayBuffer>> {
   const res = await sarvam(cfg, 'POST', '/text-to-speech', { model: 'bulbul:v4-flash', text, ...VOICE[lang], output_audio_codec: 'mp3' });
   const audio = (await res.json<{ audios?: string[] }>()).audios?.[0];
   if (!audio) throw new SarvamError('bad_output', 200);

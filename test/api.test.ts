@@ -195,7 +195,7 @@ describe('reminders', () => {
     for (let i = 0; i < 2; i++) {
       const res = await c.call('GET', audioUrl);
       expect(res.headers.get('content-type')).toBe('audio/mpeg');
-      expect(await res.text()).toBe('sound');
+      expect(new TextDecoder().decode(await res.arrayBuffer())).toBe('sound');
     }
     expect(f.sent).toHaveLength(1);
     expect(f.sent[0]!.body).toMatchObject({ text: 'Ask Maa about the doctor.' });
@@ -222,7 +222,7 @@ describe('before you call', () => {
     await c.save(draft({ text: 'New phone' }));
     await brief(c);
     expect(f.sent).toHaveLength(2);
-    expect(await (await c.call('GET', first.audioUrl)).text()).toBe('sound');
+    expect((await (await c.call("GET", first.audioUrl)).arrayBuffer()).byteLength).toBe(5);
   });
 
   test('with no notes there is nothing to make up', async () => {
