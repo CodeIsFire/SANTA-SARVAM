@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { openSpace } from './api';
 import { go, usePath } from './nav';
+import { AddPeople } from './screens/AddPeople';
 import { HomeScreen } from './screens/Home';
 import { EditPerson, PersonScreen } from './screens/Person';
 import { RecordScreen } from './screens/Record';
@@ -33,7 +34,7 @@ export function App() {
   if (!ready) return null;
 
   const [, section, id] = url.pathname.split('/');
-  if (section === 'person' && id === 'new') return <EditPerson />;
+  if (section === 'person' && id === 'new') return <AddPeople />;
   if (section === 'person' && id) return <PersonScreen key={id} id={id} />;
   if (section === 'edit' && id) return <EditPerson key={id} id={id} />;
   if (section === 'note') return <RecordScreen key={id ?? ''} personId={id} />;

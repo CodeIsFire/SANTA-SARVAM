@@ -37,7 +37,7 @@ export function createApp(deps: Deps) {
     const db = c.env.DB;
     const [circle, due] = await db.batch([
       db.prepare(
-        `SELECT p.id, p.name, p.relation, p.lang, p.rhythm_days AS rhythmDays, p.last_spoke_at AS lastSpokeAt, p.created_at AS createdAt,
+        `SELECT p.id, p.name, p.lang, p.rhythm_days AS rhythmDays, p.last_spoke_at AS lastSpokeAt, p.created_at AS createdAt,
            (SELECT text FROM items i WHERE i.person_id = p.id AND i.done = 0 ORDER BY event_date IS NULL, event_date, created_at DESC LIMIT 1) AS next
          FROM people p WHERE p.space_id = ? ORDER BY p.created_at, p.rowid`,
       ).bind(c.var.space.id),

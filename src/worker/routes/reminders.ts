@@ -1,23 +1,23 @@
 import { type Context, Hono } from 'hono';
-import type { Lang } from '../../shared/types';
+import type { Lang, Tone } from '../../shared/types';
 import { getPerson, notFound, sarvamFor } from '../http';
 import { speak } from '../sarvam/speak';
 import { tomorrowEvening } from '../schedule';
 import type { AppEnv } from '../space';
 
 /** Registers text that may be spoken and returns the address of its audio. */
-export async function audioUrl(c: Context<AppEnv>, key: string, text: string, lang: Lang): Promise<string> {
-  await c.env.DB.prepare('INSERT OR IGNORE INTO audio_cache (key, space_id, text, lang) VALUES (?, ?, ?, ?)').bind(key, c.var.space.id, text, lang).run();
+export async function audioUrl(c: Context<AppEnv>, key: string, text: string, lang: Lang, tone: Tone): Promise<string> {
+  await c.env.DB.prepare('INSERT OR IGNORE INTO audio_cache (key, space_id, text, lang, tone) VALUES (?, ?, ?, ?, ?)').bind(key, c.var.space.id, text, lang, tone).run();
   return `/api/audio/${key}`;
 }
 
 export const audio = new Hono<AppEnv>().get('/:key', async (c) => {
   const where = [c.req.param('key'), c.var.space.id];
-  const row = await c.env.DB.prepare('SELECT text, lang, bytes FROM audio_cache WHERE key = ? AND space_id = ?').bind(...where).first<{ text: string; lang: Lang; bytes: number[] | null }>();
+  const row = await c.env.DB.prepare('SELECT text, lang, tone, bytes FROM audio_cache WHERE key = ? AND space_id = ?').bind(...where).first<{ text: string; lang: Lang; tone: Tone; bytes: number[] | null }>();
   if (!row) throw notFound();
   let bytes = row.bytes && new Uint8Array(row.bytes);
   if (!bytes) {
-    bytes = await speak(await sarvamFor(c), row.text, row.lang);
+    bytes = await speak(await sarvamFor(c), row.text, row.lang, row.tone);
     await c.env.DB.prepare('UPDATE audio_cache SET bytes = ? WHERE key = ? AND space_id = ?').bind(bytes, ...where).run();
   }
   const headers = { 'content-type': 'audio/mpeg', 'cache-control': 'private, max-age=86400', 'accept-ranges': 'bytes' };
@@ -31,7 +31,7 @@ export const audio = new Hono<AppEnv>().get('/:key', async (c) => {
   return c.body(bytes.slice(from, to + 1), 206, { ...headers, 'content-range': `bytes ${from}-${to}/${size}` });
 });
 
-interface Reminder { id: string; person_id: string; item_id: string | null; kind: string; line: string; lang: Lang; due_at: number; item: string | null }
+interface Reminder { id: string; person_id: string; item_id: string | null; kind: string; line: string; lang: Lang; tone: Tone; due_at: number; item: string | null }
 
 async function getReminder(c: Context<AppEnv>, id: string): Promise<Reminder> {
   const r = await c.env.DB.prepare('SELECT r.*, i.text AS item FROM reminders r LEFT JOIN items i ON i.id = r.item_id WHERE r.id = ? AND r.space_id = ?').bind(id, c.var.space.id).first<Reminder>();
@@ -46,7 +46,7 @@ export const reminders = new Hono<AppEnv>()
     return c.json({
       id: r.id, kind: r.kind, line: r.line, item: r.item, dueAt: r.due_at,
       person: { id: person.id, name: person.name, phone: person.phone },
-      audioUrl: await audioUrl(c, `r-${r.id}`, r.line, r.lang),
+      audioUrl: await audioUrl(c, `r-${r.id}`, r.line, r.lang, r.tone),
     });
   })
   .post('/:id/done', async (c) => {

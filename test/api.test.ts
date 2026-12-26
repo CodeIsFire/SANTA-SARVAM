@@ -8,7 +8,7 @@ beforeEach(async () => { await env.DB.exec('DELETE FROM spaces; DELETE FROM usag
 
 const draft = (over: Partial<Draft['items'][0]> = {}): Draft => ({
   summary: 'Knee pain is back.',
-  items: [{ text: 'Doctor visit', eventDate: '2026-12-31', remind: 'after', reminderLine: 'Ask Maa about the doctor.', followup: 'yes', urgency: 2, remindAt: ist('2026-12-31T19:00'), ...over }],
+  items: [{ text: 'Doctor visit', eventDate: '2026-12-31', remind: 'after', reminderLine: 'Ask Maa about the doctor.', followup: 'yes', urgency: 2, tone: 'warm', remindAt: ist('2026-12-31T19:00'), ...over }],
   askNext: ['How is the knee?'],
 });
 
@@ -20,7 +20,7 @@ const sarvamFake = (over: { prism?: () => Response; dictate?: object } = {}) =>
       if (r.method === 'POST') return Response.json({ job_id: 'job1' });
       return r.method === 'DELETE' ? new Response(null, { status: 204 }) : Response.json({ job_state: 'Completed', result: { text: 'Long', degraded: null } });
     }
-    if (r.url.endsWith('/v2/systemone')) return over.prism?.() ?? Response.json({ answers: { follow_0: { noul: 0.9 }, urgency_0: { score: 2 } } });
+    if (r.url.endsWith('/v2/systemone')) return over.prism?.() ?? Response.json({ answers: { follow_0: { noul: 0.9 }, urgency_0: { score: 2 }, tone_0: { choice: 'gentle', confidence: 0.9, probabilities: { gentle: 0.95 } } } });
     if (r.url.endsWith('/text-to-speech')) return Response.json({ audios: [btoa('sound')] });
     const body = r.body as { response_format?: object };
     return body.response_format
@@ -106,7 +106,7 @@ describe('turning speech into a draft', () => {
   test('a note becomes items with a decision and a time', async () => {
     const c = await withMaa({ fetch: sarvamFake().fetch });
     const d = await (await c.call('POST', '/api/notes/understand', { personId: c.id, lang: 'en', text: 'Doctor on Thursday' })).json<Draft>();
-    expect(d.items).toEqual([{ text: 'Doctor visit', eventDate: '2026-12-31', remind: 'after', reminderLine: 'Ask Maa.', followup: 'yes', urgency: 2, remindAt: ist('2026-12-31T19:00') }]);
+    expect(d.items).toEqual([{ text: 'Doctor visit', eventDate: '2026-12-31', remind: 'after', reminderLine: 'Ask Maa.', followup: 'yes', urgency: 2, tone: 'gentle', remindAt: ist('2026-12-31T19:00') }]);
   });
 
   test('if Prism fails, the user is asked instead of losing the note', async () => {
@@ -162,7 +162,7 @@ describe('saving', () => {
     expect((await c.home()).due).toMatchObject([{ name: 'Maa', line: 'Ask Maa about the doctor.' }]);
   });
 
-  test.each([{ remindAt: 'soon' }, { remindAt: NOW + 500 * 86_400_000 }, { eventDate: '2026-02-31' }, { text: '' }, { urgency: 9 }])('refuses %j', async (over) => {
+  test.each([{ remindAt: 'soon' }, { remindAt: NOW + 500 * 86_400_000 }, { eventDate: '2026-02-31' }, { text: '' }, { urgency: 9 }, { tone: 'angry' }])('refuses %j', async (over) => {
     const c = await withMaa();
     expect((await c.save(draft(over as never))).status).toBe(400);
   });
@@ -215,6 +215,76 @@ test.each([
   expect(res.status).toBe(status);
   expect(res.headers.get('content-range')).toBe(contentRange);
   expect(new TextDecoder().decode(await res.arrayBuffer())).toBe(body);
+});
+
+describe('the voice fits the news', () => {
+  const spoken = (f: ReturnType<typeof sarvamFake>) => JSON.stringify(f.sent.filter((s) => s.url.endsWith('/text-to-speech')).map(({ body }) => ({ ...(body as object), text: '' })));
+  const reminder = async (tone?: string) => {
+    const f = sarvamFake();
+    const c = await withMaa({ fetch: f.fetch });
+    expect((await c.save(draft({ remindAt: NOW, tone } as never))).status).toBe(200);
+    const { audioUrl } = await (await c.call('GET', `/api/reminders/${(await c.home()).due[0]!.id}`)).json<{ audioUrl: string }>();
+    await c.call('GET', audioUrl);
+    return spoken(f);
+  };
+
+  test('a reminder is read in the tone it was saved with', async () => {
+    expect(await reminder('gentle')).not.toBe(await reminder('cheerful'));
+  });
+
+  test('a draft from before tones existed is read warmly', async () => {
+    expect(await reminder(undefined)).toBe(await reminder('warm'));
+  });
+
+  const briefVoice = async (...tones: string[]) => {
+    const f = sarvamFake();
+    const c = await withMaa({ fetch: f.fetch });
+    for (const tone of tones) await c.save(draft({ tone } as never));
+    const { audioUrl } = await (await c.call('POST', `/api/people/${c.id}/brief`)).json<{ audioUrl: string }>();
+    await c.call('GET', audioUrl);
+    return spoken(f);
+  };
+
+  test('one worry makes the whole brief gentle', async () => {
+    expect(await briefVoice('cheerful', 'gentle', 'encouraging')).toBe(await briefVoice('gentle'));
+    expect(await briefVoice('cheerful', 'encouraging')).toBe(await briefVoice('encouraging'));
+    expect(await briefVoice('warm', 'cheerful')).toBe(await briefVoice('cheerful'));
+  });
+});
+
+describe('adding contacts', () => {
+  const add = async (c: { call: ReturnType<typeof client>['call'] }, ...list: unknown[]) => c.call('POST', '/api/people/import', { people: list });
+
+  test('several at once, ready to use', async () => {
+    const c = await withMaa();
+    const res = await add(c, { name: 'Riya', phone: '+91 98765 43210' }, { name: 'Kabir', phone: '' });
+    expect(await res.json()).toEqual({ added: [expect.any(String), expect.any(String)], skipped: [] });
+    expect((await c.home()).people).toMatchObject([{ name: 'Maa' }, { name: 'Riya', lang: 'hi', rhythmDays: 7 }, { name: 'Kabir' }]);
+  });
+
+  test('a number already in the circle is skipped, however it is written', async () => {
+    const c = await withMaa();
+    await add(c, { name: 'Riya', phone: '+91 98765 43210' });
+    const res = await add(c, { name: 'Riya Didi', phone: '098765-43210' }, { name: 'Papa', phone: '99999 00000' }, { name: 'Papa 2', phone: '+919999900000' });
+    expect(await res.json()).toEqual({ added: [expect.any(String)], skipped: ['Riya Didi', 'Papa 2'] });
+    expect((await c.home()).people).toHaveLength(3);
+  });
+
+  test('the same number in two circles is fine', async () => {
+    for (const c of [await withMaa(), await withMaa()]) expect((await (await add(c, { name: 'Riya', phone: '9876543210' })).json<{ added: string[] }>()).added).toHaveLength(1);
+  });
+
+  test('past 50 people nobody is added', async () => {
+    const c = await withMaa();
+    const res = await add(c, ...Array.from({ length: 50 }, (_, i) => ({ name: `P${i}`, phone: '' })));
+    expect(res.status).toBe(409);
+    expect((await c.home()).people).toHaveLength(1);
+  });
+
+  test.each([[[]], [[{ name: '' }]], [[{ name: 'A', phone: 'javascript:1' }]], ['Riya'], [[null]]])('refuses %j', async (people) => {
+    const c = await withMaa();
+    expect((await c.call('POST', '/api/people/import', { people })).status).toBe(400);
+  });
 });
 
 describe('before you call', () => {

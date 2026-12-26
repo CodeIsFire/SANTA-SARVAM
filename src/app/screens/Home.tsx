@@ -32,7 +32,7 @@ export function HomeScreen() {
           <p className="lead">After a call, say what you heard. Before the next one, hear what to ask.</p>
           <Cord stretch={0.35} />
           <div className="stack">
-            <Link href="/person/new" className="button">Add someone you call</Link>
+            <Link href="/person/new" className="button">Add people you call</Link>
             <button className="quiet" disabled={sample.busy} onClick={() => sample.run(async () => { await api.sample(); await reload(); })}>
               {sample.busy ? 'Setting up…' : 'Try it with a sample family'}
             </button>
@@ -67,7 +67,7 @@ export function HomeScreen() {
               </li>
             ))}
           </ul>
-          <Link href="/person/new" className="add">Add someone</Link>
+          <Link href="/person/new" className="add">Add people</Link>
           <div className="action"><Link href="/note" className="button">Just got off a call</Link></div>
         </>
       )}

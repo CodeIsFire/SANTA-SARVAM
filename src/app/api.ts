@@ -1,10 +1,10 @@
 import type { Draft, Lang } from '../shared/types';
 
-export interface PersonRow { id: string; name: string; relation: string; lang: Lang; rhythmDays: number; lastSpokeAt: number | null; createdAt: number; next: string | null }
+export interface PersonRow { id: string; name: string; lang: Lang; rhythmDays: number; lastSpokeAt: number | null; createdAt: number; next: string | null }
 export interface Due { id: string; personId: string; name: string; kind: 'item' | 'nudge'; line: string; lang: Lang; dueAt: number }
 export interface Home { people: PersonRow[]; due: Due[] }
 export interface PersonDetail {
-  id: string; name: string; relation: string; phone: string; lang: Lang; rhythmDays: number; lastSpokeAt: number | null;
+  id: string; name: string; phone: string; lang: Lang; rhythmDays: number; lastSpokeAt: number | null;
   items: { id: string; text: string; eventDate: string | null }[];
   askNext: string[];
   notes: { id: string; text: string; summary: string; createdAt: number }[];
@@ -12,7 +12,7 @@ export interface PersonDetail {
 }
 export interface ReminderDetail { id: string; kind: 'item' | 'nudge'; line: string; item: string | null; dueAt: number; person: { id: string; name: string; phone: string }; audioUrl: string }
 export interface Brief { text: string; sources: { text: string; at: number; eventDate: string | null; done: boolean }[]; audioUrl: string }
-export interface PersonInput { name: string; relation: string; phone: string; lang: Lang; rhythmDays: number }
+export interface PersonInput { name: string; phone: string; lang: Lang; rhythmDays: number }
 
 export class Failure extends Error {
   constructor(readonly code: string) {
@@ -28,7 +28,7 @@ const WORDS: Record<string, string> = {
   busy: 'Sarvam is busy. Wait a few seconds and try again.',
   bad_audio: 'That recording cannot be used. Keep it under 2 minutes and try again.',
   bad_phone: 'Check the phone number. Use digits, spaces and + only.',
-  too_many_people: 'Your circle is full at 50 people.',
+  too_many_people: 'Your circle holds 50 people. Choose fewer, or remove someone first.',
   not_found: 'This is no longer here. It may have been deleted.',
 };
 export const explain = (e: unknown): string => WORDS[e instanceof Failure ? e.code : ''] ?? 'That did not work. Try again.';
@@ -77,7 +77,7 @@ export const api = {
   sample: () => call('POST', '/sample'),
   deleteSpace: () => call('DELETE', '/space'),
   person: (id: string) => call<PersonDetail>('GET', `/people/${id}`),
-  addPerson: (p: PersonInput) => call<{ id: string }>('POST', '/people', p),
+  addPeople: (people: { name: string; phone: string }[]) => call<{ added: string[]; skipped: string[] }>('POST', '/people/import', { people }),
   savePerson: (id: string, p: PersonInput) => call('PATCH', `/people/${id}`, p),
   deletePerson: (id: string) => call('DELETE', `/people/${id}`),
   spoke: (id: string) => call('POST', `/people/${id}/spoke`),

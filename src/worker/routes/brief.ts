@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { Lang } from '../../shared/types';
+import { type Lang, type Tone, TONES } from '../../shared/types';
 import { getPerson, sarvamFor } from '../http';
 import { b64 } from '../push';
 import { writeBrief } from '../sarvam/brief';
@@ -23,10 +23,10 @@ export const brief = new Hono<AppEnv>().post('/:id/brief', async (c) => {
   const { tz } = c.var.space;
   const db = c.env.DB;
   const [itemRows, noteRows] = await db.batch([
-    db.prepare('SELECT text, event_date, done, created_at FROM items WHERE person_id = ? ORDER BY done, created_at DESC LIMIT 12').bind(p.id),
+    db.prepare('SELECT text, event_date, tone, done, created_at FROM items WHERE person_id = ? ORDER BY done, created_at DESC LIMIT 12').bind(p.id),
     db.prepare('SELECT summary, ask_next, created_at, EXISTS (SELECT 1 FROM items WHERE note_id = notes.id) AS has_items FROM notes WHERE person_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 3').bind(p.id),
   ]);
-  const items = itemRows!.results as { text: string; event_date: string | null; done: number; created_at: number }[];
+  const items = itemRows!.results as { text: string; event_date: string | null; tone: Tone; done: number; created_at: number }[];
   const notes = noteRows!.results as { summary: string; ask_next: string; created_at: number; has_items: number }[];
   const said = (t: number) => `said on ${localDate(t, tz)}`;
   const sources = [
@@ -36,9 +36,10 @@ export const brief = new Hono<AppEnv>().post('/:id/brief', async (c) => {
   ];
   if (!sources.length) {
     const text = nothingYet(p.name, p.lang);
-    return c.json({ text, sources, audioUrl: await audioUrl(c, `b-${await digest(text)}`, text, p.lang) });
+    return c.json({ text, sources, audioUrl: await audioUrl(c, `b-${await digest(text)}`, text, p.lang, 'warm') });
   }
 
+  const tone = TONES.find((t) => items.some((i) => !i.done && i.tone === t)) ?? 'warm';
   const input = {
     person: p.name,
     lang: p.lang,
@@ -47,8 +48,8 @@ export const brief = new Hono<AppEnv>().post('/:id/brief', async (c) => {
     ask: JSON.parse(notes[0]?.ask_next ?? '[]') as string[],
   };
   // The key covers everything the brief is made from, so any change makes a new one.
-  const key = `b-${await digest([p.id, input])}`;
+  const key = `b-${await digest([p.id, tone, input])}`;
   const cached = await db.prepare('SELECT text FROM audio_cache WHERE key = ? AND space_id = ?').bind(key, c.var.space.id).first<{ text: string }>();
   const text = cached?.text ?? (await writeBrief(await sarvamFor(c), input)).slice(0, 1000);
-  return c.json({ text, sources, audioUrl: await audioUrl(c, key, text, p.lang) });
+  return c.json({ text, sources, audioUrl: await audioUrl(c, key, text, p.lang, tone) });
 });

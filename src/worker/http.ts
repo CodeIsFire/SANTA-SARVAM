@@ -46,7 +46,7 @@ export async function sarvamFor(c: Context<AppEnv>, calls = 1): Promise<SarvamCo
   return { key: c.env.SARVAM_API_KEY, fetch: c.var.deps.fetch };
 }
 
-export interface Person { id: string; name: string; relation: string; phone: string; lang: 'hi' | 'en'; rhythm_days: number; last_spoke_at: number | null }
+export interface Person { id: string; name: string; phone: string; lang: 'hi' | 'en'; rhythm_days: number; last_spoke_at: number | null }
 
 export async function getPerson(c: Context<AppEnv>, id: unknown): Promise<Person> {
   const person = await c.env.DB.prepare('SELECT * FROM people WHERE id = ? AND space_id = ?').bind(String(id), c.var.space.id).first<Person>();

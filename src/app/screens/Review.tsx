@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { Draft, DraftItem } from '../../shared/types';
+import type { Draft, DraftItem, Tone } from '../../shared/types';
 import { api, type PersonRow } from '../api';
 import type { Unsaved } from '../draft';
 import { fromInput, showDate, showWhen, toInput, tomorrowEvening } from '../format';
@@ -74,6 +74,8 @@ export function Review({ person, note, change }: { person: PersonRow; note: Unsa
   );
 }
 
+const VOICES: [Tone, string][] = [['gentle', 'Gentle'], ['encouraging', 'Encouraging'], ['cheerful', 'Cheerful'], ['warm', 'Warm']];
+
 function Item({ item, set, remove, lang }: { item: DraftItem; set: (i: Partial<DraftItem>) => void; remove: () => void; lang: string }) {
   const [editing, setEditing] = useState(false);
   const remind = item.followup === 'yes' && item.remindAt !== null;
@@ -88,6 +90,7 @@ function Item({ item, set, remove, lang }: { item: DraftItem; set: (i: Partial<D
             <>
               <label>Remind me<input type="datetime-local" value={toInput(item.remindAt!)} onChange={(e) => e.target.value && set({ remindAt: fromInput(e.target.value) })} /></label>
               <label>You will hear<textarea lang={lang} rows={2} maxLength={500} value={item.reminderLine} onChange={(e) => set({ reminderLine: e.target.value })} /></label>
+              <label>Voice<select value={item.tone ?? 'warm'} onChange={(e) => set({ tone: e.target.value as Tone })}>{VOICES.map(([tone, label]) => <option key={tone} value={tone}>{label}</option>)}</select></label>
             </>
           )}
         </>

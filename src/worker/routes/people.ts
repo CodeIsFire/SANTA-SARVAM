@@ -1,4 +1,5 @@
-import { Hono } from 'hono';
+import { type Context, Hono } from 'hono';
+import { phoneKey } from '../../shared/phone';
 import { ApiError, badRequest, type Body, getPerson, int, LANGS, oneOf, readBody, text } from '../http';
 import type { AppEnv } from '../space';
 
@@ -7,21 +8,44 @@ const MAX_PEOPLE = 50;
 function fields(b: Body) {
   const phone = b.phone ?? '';
   if (typeof phone !== 'string' || !/^\+?[\d\s()-]{0,20}$/.test(phone)) throw badRequest('phone');
-  const relation = b.relation ?? '';
-  if (typeof relation !== 'string' || relation.length > 40) throw badRequest('relation');
-  return [text(b.name, 'name', 40), relation.trim(), phone.trim(), oneOf(b.lang, 'lang', LANGS), int(b.rhythmDays, 'rhythm', 0, 365)] as const;
+  return [text(b.name, 'name', 40), phone.trim(), oneOf(b.lang, 'lang', LANGS), int(b.rhythmDays, 'rhythm', 0, 365)] as const;
+}
+
+type Fields = ReturnType<typeof fields>;
+
+/** Adds everyone, or nobody if the circle would grow past its limit. */
+async function add(c: Context<AppEnv>, list: Fields[]): Promise<string[]> {
+  const rows = list.map(([name, phone, lang, rhythm]) => ({ id: crypto.randomUUID(), name, phone, lang, rhythm }));
+  const added = await c.env.DB.prepare(
+    `INSERT INTO people (id, space_id, name, phone, lang, rhythm_days, created_at)
+     SELECT value ->> 'id', ?1, value ->> 'name', value ->> 'phone', value ->> 'lang', value ->> 'rhythm', ?2 FROM json_each(?3)
+     WHERE (SELECT count(*) FROM people WHERE space_id = ?1) + ${rows.length} <= ${MAX_PEOPLE}`,
+  ).bind(c.var.space.id, c.var.deps.now(), JSON.stringify(rows)).run();
+  if (!added.meta.changes) throw new ApiError(409, 'too_many_people');
+  return rows.map((r) => r.id);
 }
 
 export const people = new Hono<AppEnv>()
   .post('/', async (c) => {
-    const values = fields(await readBody(c));
-    const id = crypto.randomUUID();
-    const added = await c.env.DB.prepare(
-      `INSERT INTO people (id, space_id, name, relation, phone, lang, rhythm_days, created_at)
-       SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8 WHERE (SELECT count(*) FROM people WHERE space_id = ?2) < ${MAX_PEOPLE}`,
-    ).bind(id, c.var.space.id, ...values, c.var.deps.now()).run();
-    if (!added.meta.changes) throw new ApiError(409, 'too_many_people');
+    const [id] = await add(c, [fields(await readBody(c))]);
     return c.json({ id });
+  })
+  .post('/import', async (c) => {
+    const { people: list } = await readBody(c);
+    if (!Array.isArray(list) || !list.length || list.length > MAX_PEOPLE) throw badRequest('people');
+    const { results } = await c.env.DB.prepare('SELECT phone FROM people WHERE space_id = ?').bind(c.var.space.id).all<{ phone: string }>();
+    const known = new Set(results.map((p) => phoneKey(p.phone)));
+    const fresh: Fields[] = [];
+    const skipped: string[] = [];
+    for (const p of list) {
+      if (typeof p !== 'object' || p === null) throw badRequest('people');
+      const values = fields({ name: p.name, phone: p.phone, lang: 'hi', rhythmDays: 7 });
+      const key = phoneKey(values[1]);
+      if (key && known.has(key)) skipped.push(values[0]);
+      else fresh.push(values);
+      known.add(key);
+    }
+    return c.json({ added: fresh.length ? await add(c, fresh) : [], skipped });
   })
   .get('/:id', async (c) => {
     const p = await getPerson(c, c.req.param('id'));
@@ -32,7 +56,7 @@ export const people = new Hono<AppEnv>()
     ]);
     const list = notes!.results as { askNext: string }[];
     return c.json({
-      id: p.id, name: p.name, relation: p.relation, phone: p.phone, lang: p.lang, rhythmDays: p.rhythm_days, lastSpokeAt: p.last_spoke_at,
+      id: p.id, name: p.name, phone: p.phone, lang: p.lang, rhythmDays: p.rhythm_days, lastSpokeAt: p.last_spoke_at,
       items: items!.results,
       askNext: list[0] ? JSON.parse(list[0].askNext) : [],
       notes: list.map(({ askNext: _, ...n }) => n),
@@ -42,7 +66,7 @@ export const people = new Hono<AppEnv>()
   .patch('/:id', async (c) => {
     const p = await getPerson(c, c.req.param('id'));
     const values = fields(await readBody(c));
-    await c.env.DB.prepare('UPDATE people SET name = ?, relation = ?, phone = ?, lang = ?, rhythm_days = ? WHERE id = ?').bind(...values, p.id).run();
+    await c.env.DB.prepare('UPDATE people SET name = ?, phone = ?, lang = ?, rhythm_days = ? WHERE id = ?').bind(...values, p.id).run();
     return c.json({ ok: true });
   })
   .delete('/:id', async (c) => {

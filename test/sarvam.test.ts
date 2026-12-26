@@ -5,6 +5,7 @@ import { decide } from '../src/worker/sarvam/decide';
 import { createJob, dictateClip, readJob } from '../src/worker/sarvam/dictate';
 import { speak } from '../src/worker/sarvam/speak';
 import { understand } from '../src/worker/sarvam/understand';
+import { TONES } from '../src/shared/types';
 import { chat, fakeFetch, type Sent } from './fake';
 import { NOW } from './helpers';
 
@@ -173,7 +174,7 @@ describe('Prism', () => {
   test('turns probabilities into yes, no or ask', async () => {
     const { cfg, sent } = setup(() => answers([[0.7, 2.6], [0.3, 0.2], [0.5, 1.4]]));
     expect(await decide(cfg, 'note', ['a', 'b', 'c'])).toEqual([
-      { followup: 'yes', urgency: 3 }, { followup: 'no', urgency: 0 }, { followup: 'ask', urgency: 1 },
+      { followup: 'yes', urgency: 3, tone: 'warm' }, { followup: 'no', urgency: 0, tone: 'warm' }, { followup: 'ask', urgency: 1, tone: 'warm' },
     ]);
     expect(sent).toHaveLength(1);
     expect(sent[0]!.url).toBe('https://api.sarvam.ai/v2/systemone');
@@ -191,10 +192,53 @@ describe('Prism', () => {
   });
 });
 
-test('Bulbul returns decoded MP3 in the right voice', async () => {
-  const { cfg, sent } = setup(() => Response.json({ audios: [btoa('mp3!')] }));
-  expect(new TextDecoder().decode(await speak(cfg, 'नमस्ते', 'hi'))).toBe('mp3!');
-  expect(sent[0]!.body).toMatchObject({ model: 'bulbul:v4-flash', language_code: 'hi-IN', speaker: 'shalini_enhi_companion', output_audio_codec: 'mp3' });
-  await speak(cfg, 'Hello', 'en');
-  expect(sent[1]!.body).toMatchObject({ language_code: 'en-IN', speaker: 'shalini_en_companion' });
+describe('tone of voice', () => {
+  const tone = async (answer: unknown) =>
+    (await decide(setup(() => Response.json({ answers: { follow_0: { noul: 1 }, urgency_0: { score: 1 }, tone_0: answer } })).cfg, 'note', ['a']))[0]!.tone;
+  const odds = (probabilities: Record<string, number>, confidence = 0.6) => {
+    const [choice] = Object.entries(probabilities).sort((a, b) => b[1] - a[1])[0]!;
+    return { type: 'choice', choice, confidence, probabilities };
+  };
+
+  test.each([
+    ['clear news keeps its tone', odds({ gentle: 0.05, cheerful: 0.9, encouraging: 0.03, warm: 0.02 }), 'cheerful'],
+    ['an unsure answer is warm', odds({ gentle: 0.2, cheerful: 0.3, encouraging: 0.28, warm: 0.22 }, 0.07), 'warm'],
+    ['possible bad news is never read cheerfully', odds({ gentle: 0.3, cheerful: 0.65, encouraging: 0.03, warm: 0.02 }), 'gentle'],
+    ['an unknown tone is warm', { choice: 'angry', confidence: 1, probabilities: { angry: 1 } }, 'warm'],
+    ['a missing answer is warm', undefined, 'warm'],
+  ])('%s', async (_name, answer, expected) => {
+    expect(await tone(answer)).toBe(expected);
+  });
+});
+
+describe('Bulbul', () => {
+  const sound = () => Response.json({ audios: [btoa('mp3!')] });
+  const voice = (s: Sent) => (s.body as { speaker: string }).speaker;
+
+  test('returns decoded MP3 in the right language', async () => {
+    const { cfg, sent } = setup(sound);
+    expect(new TextDecoder().decode(await speak(cfg, 'नमस्ते', 'hi', 'warm'))).toBe('mp3!');
+    expect(sent[0]!.body).toMatchObject({ model: 'bulbul:v4-flash', language_code: 'hi-IN', output_audio_codec: 'mp3' });
+    await speak(cfg, 'Hello', 'en', 'warm');
+    expect(sent[1]!.body).toMatchObject({ language_code: 'en-IN' });
+  });
+
+  test.each(['hi', 'en'] as const)('every tone sounds different in %s', async (lang) => {
+    const { cfg, sent } = setup(sound);
+    for (const t of TONES) await speak(cfg, 'x', lang, t);
+    expect(new Set(sent.map((s) => JSON.stringify(s.body))).size).toBe(TONES.length);
+  });
+
+  test('a styled voice that fails is replaced by the warm one', async () => {
+    const { cfg, sent } = setup((_r, n) => (n === 1 ? new Response('', { status: 400 }) : sound()));
+    expect(new TextDecoder().decode(await speak(cfg, 'x', 'hi', 'gentle'))).toBe('mp3!');
+    expect(sent).toHaveLength(2);
+    expect(voice(sent[1]!)).not.toBe(voice(sent[0]!));
+  });
+
+  test('running out of credits is not retried', async () => {
+    const { cfg, sent } = setup(() => new Response('', { status: 402 }));
+    expect(await code(speak(cfg, 'x', 'hi', 'gentle'))).toBe('credits');
+    expect(sent).toHaveLength(1);
+  });
 });

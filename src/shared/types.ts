@@ -2,6 +2,9 @@ export type Lang = 'hi' | 'en';
 /** 0 when you next talk, 1 this week, 2 in a day or two, 3 today */
 export type Urgency = 0 | 1 | 2 | 3;
 export type Followup = 'yes' | 'no' | 'ask';
+/** How a line should sound. When notes differ, the earliest here wins, so a worry is never read out cheerfully. */
+export const TONES = ['gentle', 'encouraging', 'cheerful', 'warm'] as const;
+export type Tone = (typeof TONES)[number];
 
 export interface DraftItem {
   text: string;
@@ -11,6 +14,7 @@ export interface DraftItem {
   reminderLine: string;
   followup: Followup;
   urgency: Urgency;
+  tone: Tone;
   /** Epoch ms, or null when it only belongs in the next brief */
   remindAt: number | null;
 }

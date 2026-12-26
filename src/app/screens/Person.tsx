@@ -40,7 +40,7 @@ export function PersonScreen({ id }: { id: string }) {
   const doThen = (what: () => Promise<unknown>) => action.run(async () => { await what(); await reload(); });
   return (
     <Page title={p.name}>
-      <p className="status">{p.relation ? `${p.relation}. ` : ''}{spokeAgo(p.lastSpokeAt)}.</p>
+      <p className="status">{spokeAgo(p.lastSpokeAt)}.</p>
       <BeforeYouCall key={`${p.items.length}-${p.notes.length}`} person={p} />
       <Problem error={action.error} />
 
@@ -92,48 +92,45 @@ export function PersonScreen({ id }: { id: string }) {
 
 const RHYTHMS: [number, string][] = [[1, 'Every day'], [3, 'Every few days'], [7, 'Every week'], [14, 'Every two weeks'], [30, 'Every month'], [0, 'No nudges']];
 
-export function EditPerson({ id }: { id?: string }) {
-  const { data, error } = useLoad(async () => (id ? api.person(id) : null), id ?? 'new');
+export function EditPerson({ id }: { id: string }) {
+  const { data, error } = useLoad(() => api.person(id), id);
   const { busy, error: failed, run } = useAction();
   const [sure, setSure] = useState(false);
-  if (data === undefined) return <Page title="">{error ? <Problem error={error} /> : null}</Page>;
+  if (!data) return <Page title="">{error ? <Problem error={error} /> : null}</Page>;
 
   const save = (form: FormData) => run(async () => {
     const value = (k: string) => String(form.get(k) ?? '');
-    const p: PersonInput = { name: value('name'), relation: value('relation'), phone: value('phone'), lang: value('lang') as PersonInput['lang'], rhythmDays: Number(value('rhythm')) };
-    if (id) await api.savePerson(id, p);
-    go(`/person/${id ?? (await api.addPerson(p)).id}`, true);
+    const p: PersonInput = { name: value('name'), phone: value('phone'), lang: value('lang') as PersonInput['lang'], rhythmDays: Number(value('rhythm')) };
+    await api.savePerson(id, p);
+    go(`/person/${id}`, true);
   });
   return (
-    <Page title={data ? `Edit ${data.name}` : 'Who do you call?'} back={id ? `/person/${id}` : '/'}>
+    <Page title={`Edit ${data.name}`} back={`/person/${id}`}>
       <form className="stack" onSubmit={(e) => { e.preventDefault(); void save(new FormData(e.currentTarget)); }}>
-        <label>What you call them<input name="name" required maxLength={40} defaultValue={data?.name} autoComplete="off" /></label>
-        <label>Who they are to you (optional)<input name="relation" maxLength={40} defaultValue={data?.relation} autoComplete="off" /></label>
-        <label>Phone (optional)<input name="phone" type="tel" maxLength={20} defaultValue={data?.phone} autoComplete="off" /></label>
+        <label>What you call them<input name="name" required maxLength={40} defaultValue={data.name} autoComplete="off" /></label>
+        <label>Phone (optional)<input name="phone" type="tel" maxLength={20} defaultValue={data.phone} autoComplete="off" /></label>
         <label>How often you want to talk
-          <select name="rhythm" defaultValue={data?.rhythmDays ?? 7}>{RHYTHMS.map(([d, label]) => <option key={d} value={d}>{label}</option>)}</select>
+          <select name="rhythm" defaultValue={data.rhythmDays}>{RHYTHMS.map(([d, label]) => <option key={d} value={d}>{label}</option>)}</select>
         </label>
         <label>Notes and reminders in
-          <select name="lang" defaultValue={data?.lang ?? 'hi'}><option value="hi">Hindi and English mixed</option><option value="en">English</option></select>
+          <select name="lang" defaultValue={data.lang}><option value="hi">Hindi and English mixed</option><option value="en">English</option></select>
         </label>
         <Problem error={failed} />
         <button disabled={busy}>{busy ? 'Saving…' : 'Save'}</button>
       </form>
-      {data && (
-        <section>
-          {sure ? (
-            <>
-              <p>This deletes {data.name} and every note about them. It cannot be undone.</p>
-              <div className="pair">
-                <button disabled={busy} onClick={() => run(async () => { await api.deletePerson(data.id); go('/', true); })}>Delete {data.name}</button>
-                <button className="quiet" onClick={() => setSure(false)}>Keep</button>
-              </div>
-            </>
-          ) : (
-            <button className="quiet" onClick={() => setSure(true)}>Delete {data.name}</button>
-          )}
-        </section>
-      )}
+      <section>
+        {sure ? (
+          <>
+            <p>This deletes {data.name} and every note about them. It cannot be undone.</p>
+            <div className="pair">
+              <button disabled={busy} onClick={() => run(async () => { await api.deletePerson(data.id); go('/', true); })}>Delete {data.name}</button>
+              <button className="quiet" onClick={() => setSure(false)}>Keep</button>
+            </div>
+          </>
+        ) : (
+          <button className="quiet" onClick={() => setSure(true)}>Delete {data.name}</button>
+        )}
+      </section>
     </Page>
   );
 }

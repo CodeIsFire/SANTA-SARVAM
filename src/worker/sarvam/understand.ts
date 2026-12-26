@@ -58,9 +58,12 @@ Return:
   - reminder_line: one warm sentence telling the user what to do, such as "Wish Isha luck for her driving test tomorrow." Talk to the user about the person, never to the person. It must fit the moment it is heard:
     "before" is heard the evening before, so the event is tomorrow and has not happened. Suggest wishing them well. Never ask how it went.
     "after" is heard once it is over. Suggest asking how it went.
+    If something is still to come but its day is not known, ask whether the day is fixed. Never ask how it went.
+    Match the feeling in the note: soft and simple for illness, worry or loss, glad for good news. Never add a feeling the note does not have. After a death, suggest being there for them, never a cheerful wish.
 - ask_next: up to 3 questions for the next call, worded as the user would say them to the person ("How did the interview go?"). Each must be about something specific in the note. Fewer is better than vague. Never "any other news?".
 
 Use only what the note says. Do not add names, illnesses, dates, feelings or advice that are not in it. If there is nothing to remember, return empty lists.
+Write the person's name exactly as it is given in "person", in the same letters.
 Do not assume anyone's gender.
 ${LANGUAGE_RULE[lang]}`;
 

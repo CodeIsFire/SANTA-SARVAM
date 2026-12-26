@@ -1,5 +1,5 @@
 import { Hono } from 'hono';
-import type { Draft, DraftItem, Followup, Urgency } from '../../shared/types';
+import { type Draft, type DraftItem, type Followup, TONES, type Urgency } from '../../shared/types';
 import { ApiError, badRequest, type Body, getPerson, int, LANGS, notFound, oneOf, readBody, sarvamFor, text } from '../http';
 import { SarvamError } from '../sarvam/client';
 import { decide } from '../sarvam/decide';
@@ -32,6 +32,8 @@ function checkItem(v: unknown, now: number): DraftItem {
     reminderLine: text(i.reminderLine, 'line', 500),
     followup: oneOf<Followup>(i.followup, 'followup', ['yes', 'no', 'ask']),
     urgency: int(i.urgency, 'urgency', 0, 3) as Urgency,
+    // A draft kept in the browser since before tones existed has none.
+    tone: i.tone === undefined ? 'warm' : oneOf(i.tone, 'tone', TONES),
     // Time passes while someone reviews, so a slightly old time means "now".
     remindAt: i.remindAt === null ? null : Math.max(now, int(i.remindAt, 'time', now - DAY, now + 400 * DAY)),
   };
@@ -78,7 +80,7 @@ export const notes = new Hono<AppEnv>()
     // If Prism is unavailable the user can still decide, so the note is not lost.
     const decisions = await decide(cfg, note, found.items.map((i) => i.text)).catch((e) => {
       if (e instanceof SarvamError && e.code === 'credits') throw e;
-      return found.items.map(() => ({ followup: 'ask' as const, urgency: 1 as const }));
+      return found.items.map(() => ({ followup: 'ask' as const, urgency: 1 as const, tone: 'warm' as const }));
     });
     const draft: Draft = {
       ...found,
@@ -112,13 +114,13 @@ export const notes = new Hono<AppEnv>()
     for (const item of items) {
       const itemId = crypto.randomUUID();
       statements.push(
-        db.prepare('INSERT INTO items (id, space_id, person_id, note_id, text, event_date, urgency, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-          .bind(itemId, space, person.id, id, item.text, item.eventDate, item.urgency, now),
+        db.prepare('INSERT INTO items (id, space_id, person_id, note_id, text, event_date, urgency, tone, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(itemId, space, person.id, id, item.text, item.eventDate, item.urgency, item.tone, now),
       );
       if (item.followup === 'yes' && item.remindAt !== null) {
         statements.push(
-          db.prepare("INSERT INTO reminders (id, space_id, person_id, item_id, kind, line, lang, due_at) VALUES (?, ?, ?, ?, 'item', ?, ?, ?)")
-            .bind(crypto.randomUUID(), space, person.id, itemId, item.reminderLine, lang, item.remindAt),
+          db.prepare("INSERT INTO reminders (id, space_id, person_id, item_id, kind, line, lang, tone, due_at) VALUES (?, ?, ?, ?, 'item', ?, ?, ?, ?)")
+            .bind(crypto.randomUUID(), space, person.id, itemId, item.reminderLine, lang, item.tone, item.remindAt),
         );
       }
     }
