@@ -3,22 +3,23 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "vite build && wrangler dev",
     "build": "vite build",
-    "test": "vitest run",
+    "test": "mkdir -p dist && vitest run",
     "check": "wrangler types > /dev/null 2>&1 && tsc -p tsconfig.json && tsc -p tsconfig.app.json",
     "db:local": "wrangler d1 migrations apply ghar-ki-baat --local",
     "db:remote": "wrangler d1 migrations apply ghar-ki-baat --remote",
     "vapid": "node scripts/vapid.mjs",
+    "try-notes": "node scripts/try-notes.mjs",
     "deploy": "vite build && wrangler deploy"
   },
   "dependencies": {
+    "@fontsource-variable/anek-devanagari": "^6.0.0",
     "hono": "^5.0.6",
     "react": "^19.3.1",
     "react-dom": "^19.3.1"
   },
   "devDependencies": {
-    "@cloudflare/vite-plugin": "^2.2.3",
     "@cloudflare/vitest-plugin": "^1.13.2",
     "@types/node": "^22",
     "@types/react": "^19",

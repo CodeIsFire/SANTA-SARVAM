@@ -1,0 +1,16 @@
+/* Latin keeps its width axis for headings. Devanagari uses the weight-only file, which is 470 KB smaller. */
+@font-face {
+  font-family: 'Anek Devanagari Variable';
+  font-display: swap;
+  font-weight: 100 800;
+  font-stretch: 75% 125%;
+  src: url('@fontsource-variable/anek-devanagari/files/anek-devanagari-latin-standard-normal.woff2') format('woff2-variations');
+  unicode-range: U+0-FF, U+2009, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026, U+20AC, U+2212;
+}
+@font-face {
+  font-family: 'Anek Devanagari Variable';
+  font-display: swap;
+  font-weight: 100 800;
+  src: url('@fontsource-variable/anek-devanagari/files/anek-devanagari-devanagari-wght-normal.woff2') format('woff2-variations');
+  unicode-range: U+900-97F, U+200B-200D, U+20B9, U+25CC, U+A8FB;
+}
