@@ -7,7 +7,7 @@ import { speak } from '../src/worker/sarvam/speak';
 import { understand } from '../src/worker/sarvam/understand';
 import { TONES } from '../src/shared/types';
 import { chat, fakeFetch, type Sent } from './fake';
-import { NOW } from './helpers';
+import { ist, NOW } from './helpers';
 
 const audio = new Blob(['x'], { type: 'audio/webm' });
 const setup = (reply: Parameters<typeof fakeFetch>[0]) => {
@@ -87,7 +87,7 @@ describe('errors', () => {
 });
 
 describe('Sarvam 105B', () => {
-  const item = (over = {}) => ({ text: 'Doctor visit', event_date: '2026-12-31', day_words: 'Thursday', remind: 'after', reminder_line: 'Ask Maa about the doctor.', ...over });
+  const item = (over = {}) => ({ text: 'Doctor visit', event_date: '2026-12-31', day_words: 'Thursday', time_words: '', remind_words: '', remind_date: '', remind: 'after', reminder_line: 'Ask Maa about the doctor.', ...over });
   const reply = (over = {}) => ({ summary: 'Knee pain is back.', items: [item()], ask_next: ['How is the knee?'], ...over });
   const run = (cfg: Parameters<typeof understand>[0], note = 'Doctor on Thursday') =>
     understand(cfg, { note, person: 'Maa', lang: 'en', now: NOW, tz: 'Asia/Kolkata' });
@@ -95,7 +95,7 @@ describe('Sarvam 105B', () => {
   test('asks for a strict schema and gives the model real dates', async () => {
     const { cfg, sent } = setup(() => chat(reply()));
     const out = await run(cfg);
-    expect(out.items[0]).toEqual({ text: 'Doctor visit', eventDate: '2026-12-31', remind: 'after', reminderLine: 'Ask Maa about the doctor.' });
+    expect(out.items[0]).toEqual({ text: 'Doctor visit', eventDate: '2026-12-31', eventTime: null, askedAt: null, remind: 'after', reminderLine: 'Ask Maa about the doctor.' });
     const body = sent[0]!.body as { model: string; response_format: { json_schema: { strict: boolean } }; messages: { role: string; content: string }[] };
     expect(body.model).toBe('sarvam-105b');
     expect(body.response_format.json_schema.strict).toBe(true);
@@ -133,6 +133,37 @@ describe('Sarvam 105B', () => {
     expect(await dateFor(note, words, given)).toBe(expected);
   });
 
+  const timed = async (note: string, over: object) => (await run(setup(() => chat(reply({ items: [item(over)] }))).cfg, note)).items[0]!;
+
+  test('a time is read from the words in the note', async () => {
+    expect(await timed('Doctor on Thursday at 5 pm', { time_words: 'at 5 pm' })).toMatchObject({ eventDate: '2026-12-31', eventTime: '17:00' });
+  });
+
+  test('a time the note never says, or one without a day, is dropped', async () => {
+    expect((await timed('Doctor on Thursday', { time_words: 'at 5 pm' })).eventTime).toBeNull();
+    expect((await timed('Doctor at 5 pm', { day_words: '', event_date: '', time_words: 'at 5 pm' })).eventTime).toBeNull();
+  });
+
+  // Now is Saturday 2026-12-26, 18:00.
+  test.each([
+    ['a day and a time', 'Doctor on Thursday. Remind me tomorrow at 5', { remind_words: 'Remind me tomorrow at 5', remind_date: '2026-12-27' }, '2026-12-27T17:00'],
+    ['a time with no day is on the day of the event', 'Doctor on Thursday, remind me at 8 am', { remind_words: 'remind me at 8 am', remind_date: '2026-12-26' }, '2026-12-31T08:00'],
+    ['no event: today, if still ahead', 'She is unwell. Remind me at 9 pm', { day_words: '', event_date: '', remind_words: 'Remind me at 9 pm' }, '2026-12-26T21:00'],
+    ['no event: tomorrow, if that time has passed', 'She is unwell. Remind me at 5', { day_words: '', event_date: '', remind_words: 'Remind me at 5' }, '2026-12-27T17:00'],
+    ['a day with no time is noon', 'Remind me on Monday', { day_words: '', event_date: '', remind_words: 'Remind me on Monday', remind_date: '2026-12-28' }, '2026-12-28T12:00'],
+    ['"that day" is the day of the event, whatever the model says', 'Doctor on Thursday, remind me at 9 am that day', { remind_words: 'remind me at 9 am that day', remind_date: '2027-01-01' }, '2026-12-31T09:00'],
+    ['"the day before" counts back from the event', 'Doctor on Thursday, remind me the day before at 6 pm', { remind_words: 'remind me the day before at 6 pm', remind_date: '2026-12-31' }, '2026-12-30T18:00'],
+    ['in Hindi too', 'Thursday को doctor है, एक दिन पहले शाम को याद दिलाना', { remind_words: 'एक दिन पहले शाम को याद दिलाना', remind_date: '' }, '2026-12-30T18:00'],
+    ['a delay', 'Remind me in 2 hours', { day_words: '', event_date: '', remind_words: 'Remind me in 2 hours' }, '2026-12-26T20:00'],
+    ['a plan to check counts too', 'She felt dizzy. I should check on her tonight', { day_words: '', event_date: '', remind_words: 'check on her tonight' }, '2026-12-26T20:00'],
+  ])('when to remind: %s', async (_name, note, over, expected) => {
+    expect((await timed(note, over)).askedAt).toBe(ist(expected));
+  });
+
+  test('a reminder time the note never says is dropped', async () => {
+    expect((await timed('Doctor on Thursday', { remind_words: 'remind me tomorrow at 8 am', remind_date: '2026-12-27' })).askedAt).toBeNull();
+  });
+
   test('repeated items and questions are shown once', async () => {
     const { cfg } = setup(() => chat(reply({ items: [item(), item({ text: 'doctor visit.' }), item({ text: 'New phone' })], ask_next: ['How is it?', 'How is it?'] })));
     const out = await run(cfg);
@@ -151,6 +182,12 @@ describe('Sarvam 105B', () => {
     const out = await run(cfg);
     expect(out.askNext).toEqual(['a', 'b', 'c']);
     expect(out.items).toHaveLength(6);
+  });
+
+  test('a reply that was cut off is asked for once more', async () => {
+    const { cfg, sent } = setup((_r, n) => (n === 1 ? chat(reply(), 'length') : chat(reply())));
+    expect((await run(cfg)).items).toHaveLength(1);
+    expect(sent).toHaveLength(2);
   });
 
   test('unreadable or cut-off output is an error, not a half note', async () => {

@@ -20,7 +20,7 @@ export function ReminderScreen({ id, auto }: { id: string; auto: boolean }) {
         <button className={person.phone ? 'quiet' : undefined} disabled={busy} onClick={() => then(() => (r.kind === 'nudge' ? api.spoke(person.id) : api.reminderDone(r.id)))}>
           {r.kind === 'nudge' ? 'We spoke' : 'Done'}
         </button>
-        <button className="quiet" disabled={busy} onClick={() => then(() => api.snooze(r.id))}>Tomorrow at 7 pm</button>
+        <button className="quiet" disabled={busy} onClick={() => then(() => api.snooze(r.id))}>Tomorrow at 12 pm</button>
         <Link href={`/person/${person.id}`} className="add">See everything about {person.name}</Link>
       </div>
     </Page>

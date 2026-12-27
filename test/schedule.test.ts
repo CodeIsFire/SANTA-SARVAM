@@ -1,20 +1,27 @@
 import { expect, test } from 'vitest';
 import type { Urgency } from '../src/shared/types';
-import { allowedSlot, dayTable, localDate, remindAt } from '../src/worker/schedule';
+import { allowedSlot, canNudge, dayTable, localDate, remindAt, seenFrom } from '../src/worker/schedule';
 import { ist, NOW } from './helpers';
 
 const TZ = 'Asia/Kolkata';
 const undated = (urgency: Urgency) => ({ eventDate: null, remind: 'after' as const, urgency });
-const dated = (eventDate: string, remind: 'before' | 'after') => ({ eventDate, remind, urgency: 1 as Urgency });
+const dated = (eventDate: string, remind: 'before' | 'after', eventTime: string | null = null) => ({ eventDate, eventTime, remind, urgency: 1 as Urgency });
 
 test.each([
-  ['dated, after', dated('2026-12-31', 'after'), NOW, '2026-12-31T19:00'],
-  ['dated, before', dated('2026-12-31', 'before'), NOW, '2026-12-30T19:00'],
-  ['dated, evening before already past', dated('2026-12-26', 'before'), NOW, '2026-12-26T18:00'],
+  ['dated, after', dated('2026-12-31', 'after'), NOW, '2027-01-01T12:00'],
+  ['time known, after: 2 hours later', dated('2026-12-31', 'after', '17:00'), NOW, '2026-12-31T19:00'],
+  ['time known, after, but it ends late', dated('2026-12-31', 'after', '20:00'), NOW, '2027-01-01T09:00'],
+  ['already over today', dated('2026-12-26', 'after', '10:00'), NOW, '2026-12-27T12:00'],
+  ['dated, before', dated('2026-12-31', 'before'), NOW, '2026-12-30T12:00'],
+  ['noon has passed: 2 hours before', dated('2026-12-27', 'before', '15:00'), NOW, '2026-12-27T13:00'],
+  ['2 hours before, but not before 9', dated('2026-12-27', 'before', '10:00'), NOW, '2026-12-27T09:00'],
+  ['too early for 9: now', dated('2026-12-27', 'before', '07:00'), NOW, '2026-12-26T18:00'],
+  ['too early for 9 and already night: still before it', dated('2026-12-27', 'before', '07:00'), ist('2026-12-26T22:00'), '2026-12-26T22:00'],
+  ['dated, noon before already past', dated('2026-12-26', 'before'), NOW, '2026-12-26T18:00'],
   ['today', undated(3), NOW, '2026-12-26T20:00'],
   ['today, but late', undated(3), ist('2026-12-26T20:30'), '2026-12-27T09:00'],
-  ['a day or two', undated(2), NOW, '2026-12-27T19:00'],
-  ['this week', undated(1), NOW, '2026-12-30T19:00'],
+  ['a day or two', undated(2), NOW, '2026-12-27T12:00'],
+  ['this week', undated(1), NOW, '2026-12-30T12:00'],
 ])('%s', (_name, item, now, expected) => {
   expect(remindAt(item, now, TZ)).toBe(ist(expected));
 });
@@ -36,9 +43,9 @@ test('the day table covers today and the next 14 days', () => {
   expect(days[14]!.date).toBe('2027-01-09');
 });
 
-test('7 pm stays 7 pm across a clock change', () => {
+test('noon stays noon across a clock change', () => {
   const now = Date.parse('2027-03-13T12:00:00-05:00');
-  expect(remindAt(undated(2), now, 'America/New_York')).toBe(Date.parse('2027-03-14T19:00:00-04:00'));
+  expect(remindAt(undated(2), now, 'America/New_York')).toBe(Date.parse('2027-03-14T12:00:00-04:00'));
 });
 
 test.each([
@@ -48,4 +55,15 @@ test.each([
   ['2026-12-26T09:00', '2026-12-26T09:00'],
 ])('quiet hours move %s to %s', (from, to) => {
   expect(allowedSlot(ist(from), TZ)).toBe(ist(to));
+});
+
+test.each([['11:59', false], ['12:00', true], ['20:59', true], ['21:00', false]])('a nudge at %s: %s', (time, ok) => {
+  expect(canNudge(ist(`2026-12-27T${time}`), TZ)).toBe(ok);
+});
+
+test.each([
+  ['2026-12-31', '17:00', 'was earlier today'], ['2026-12-31', '20:00', 'is later today'], ['2026-12-31', null, 'is today'],
+  ['2027-01-01', '09:00', 'is tomorrow, still ahead'], ['2027-01-04', null, 'is in 4 days, still ahead'], ['2026-12-30', null, 'was yesterday'], ['2026-12-28', '10:00', 'was 3 days ago'],
+])('seen from Thursday 7 pm, %s %s %s', (date, time, words) => {
+  expect(seenFrom(ist('2026-12-31T19:00'), date, time, TZ)).toBe(words);
 });

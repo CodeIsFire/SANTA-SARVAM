@@ -23,16 +23,16 @@ export const brief = new Hono<AppEnv>().post('/:id/brief', async (c) => {
   const { tz } = c.var.space;
   const db = c.env.DB;
   const [itemRows, noteRows] = await db.batch([
-    db.prepare('SELECT text, event_date, tone, done, created_at FROM items WHERE person_id = ? ORDER BY done, created_at DESC LIMIT 12').bind(p.id),
+    db.prepare('SELECT text, event_date, event_time, tone, done, created_at FROM items WHERE person_id = ? ORDER BY done, created_at DESC LIMIT 12').bind(p.id),
     db.prepare('SELECT summary, ask_next, created_at, EXISTS (SELECT 1 FROM items WHERE note_id = notes.id) AS has_items FROM notes WHERE person_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 3').bind(p.id),
   ]);
-  const items = itemRows!.results as { text: string; event_date: string | null; tone: Tone; done: number; created_at: number }[];
+  const items = itemRows!.results as { text: string; event_date: string | null; event_time: string | null; tone: Tone; done: number; created_at: number }[];
   const notes = noteRows!.results as { summary: string; ask_next: string; created_at: number; has_items: number }[];
   const said = (t: number) => `said on ${localDate(t, tz)}`;
   const sources = [
-    ...items.map((i) => ({ text: i.text, at: i.created_at, eventDate: i.event_date, done: !!i.done })),
+    ...items.map((i) => ({ text: i.text, at: i.created_at, eventDate: i.event_date, eventTime: i.event_time, done: !!i.done })),
     // A summary repeats its note's items, so it only helps when there were none.
-    ...notes.filter((n) => n.summary && !n.has_items).map((n) => ({ text: n.summary, at: n.created_at, eventDate: null, done: false })),
+    ...notes.filter((n) => n.summary && !n.has_items).map((n) => ({ text: n.summary, at: n.created_at, eventDate: null, eventTime: null, done: false })),
   ];
   if (!sources.length) {
     const text = nothingYet(p.name, p.lang);
@@ -44,7 +44,7 @@ export const brief = new Hono<AppEnv>().post('/:id/brief', async (c) => {
     person: p.name,
     lang: p.lang,
     today: localDate(c.var.deps.now(), tz),
-    facts: sources.map((s) => `${s.text} (${said(s.at)}${s.eventDate ? `, happens on ${s.eventDate}` : ''}${s.done ? ', already asked about' : ''})`),
+    facts: sources.map((s) => `${s.text} (${said(s.at)}${s.eventDate ? `, happens on ${s.eventDate}${s.eventTime ? ` at ${s.eventTime}` : ''}` : ''}${s.done ? ', already asked about' : ''})`),
     ask: JSON.parse(notes[0]?.ask_next ?? '[]') as string[],
   };
   // The key covers everything the brief is made from, so any change makes a new one.

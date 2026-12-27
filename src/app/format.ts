@@ -27,4 +27,6 @@ export function showWhen(t: number): string {
 export const toInput = (t: number) => new Date(t - new Date(t).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 export const fromInput = (v: string) => new Date(v).getTime();
 
-export const tomorrowEvening = () => new Date(new Date().setHours(19, 0, 0, 0) + DAY).getTime();
+export const tomorrowNoon = () => new Date(new Date().setHours(12, 0, 0, 0) + DAY).getTime();
+/** For HH:MM, which has no day of its own. */
+export const showTime = (hhmm: string) => time.format(new Date(`2000-01-01T${hhmm}:00`));

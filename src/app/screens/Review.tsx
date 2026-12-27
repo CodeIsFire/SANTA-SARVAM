@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { Draft, DraftItem, Tone } from '../../shared/types';
 import { api, type PersonRow } from '../api';
 import type { Unsaved } from '../draft';
-import { fromInput, showDate, showWhen, toInput, tomorrowEvening } from '../format';
+import { fromInput, showDate, showTime, showWhen, toInput, tomorrowNoon } from '../format';
 import { go } from '../nav';
 import { type PushState, pushState, turnOnPush } from '../push';
 import { Page, Problem, useAction } from '../ui';
@@ -79,17 +79,18 @@ const VOICES: [Tone, string][] = [['gentle', 'Gentle'], ['encouraging', 'Encoura
 function Item({ item, set, remove, lang }: { item: DraftItem; set: (i: Partial<DraftItem>) => void; remove: () => void; lang: string }) {
   const [editing, setEditing] = useState(false);
   const remind = item.followup === 'yes' && item.remindAt !== null;
-  const yes = () => set({ followup: 'yes', remindAt: item.remindAt ?? tomorrowEvening() });
+  const yes = () => set({ followup: 'yes', remindAt: item.remindAt ?? tomorrowNoon() });
   return (
     <div className="item">
       {editing ? (
         <>
           <label>What to remember<input lang={lang} maxLength={300} value={item.text} onChange={(e) => set({ text: e.target.value })} /></label>
-          <label>Happens on<input type="date" value={item.eventDate ?? ''} onChange={(e) => set({ eventDate: e.target.value || null })} /></label>
+          <label>Happens on<input type="date" value={item.eventDate ?? ''} onChange={(e) => set({ eventDate: e.target.value || null, ...(!e.target.value && { eventTime: null }) })} /></label>
+          {item.eventDate && <label>At<input type="time" value={item.eventTime ?? ''} onChange={(e) => set({ eventTime: e.target.value || null })} /></label>}
           {remind && (
             <>
               <label>Remind me<input type="datetime-local" value={toInput(item.remindAt!)} onChange={(e) => e.target.value && set({ remindAt: fromInput(e.target.value) })} /></label>
-              <label>You will hear<textarea lang={lang} rows={2} maxLength={500} value={item.reminderLine} onChange={(e) => set({ reminderLine: e.target.value })} /></label>
+              <label>You will hear<textarea lang={lang} rows={2} maxLength={500} value={item.reminderLine} onChange={(e) => set({ reminderLine: e.target.value, lineEdited: true })} /></label>
               <label>Voice<select value={item.tone ?? 'warm'} onChange={(e) => set({ tone: e.target.value as Tone })}>{VOICES.map(([tone, label]) => <option key={tone} value={tone}>{label}</option>)}</select></label>
             </>
           )}
@@ -97,7 +98,7 @@ function Item({ item, set, remove, lang }: { item: DraftItem; set: (i: Partial<D
       ) : (
         <>
           <p className="fact" lang={lang}>{item.text}</p>
-          {item.eventDate && <p>Happens {showDate(item.eventDate)}</p>}
+          {item.eventDate && <p>Happens {showDate(item.eventDate)}{item.eventTime && `, ${showTime(item.eventTime)}`}</p>}
           {item.followup !== 'ask' && <p className="status">{remind ? `Reminder: ${showWhen(item.remindAt!)}` : 'No reminder'}</p>}
         </>
       )}

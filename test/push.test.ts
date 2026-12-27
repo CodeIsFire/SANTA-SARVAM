@@ -139,6 +139,7 @@ test('someone gone quiet gets one nudge a week', async () => {
 
 test.each([
   ['at night', { spokeAt: NOW - 30 * DAY }, ist('2026-12-26T22:00')],
+  ['before noon', { spokeAt: NOW - 30 * DAY }, ist('2026-12-26T11:59')],
   ['when spoken to recently', { spokeAt: NOW - 6 * DAY }, NOW],
   ['when nudges are off', { spokeAt: NOW - 90 * DAY, rhythm: 0 }, NOW],
 ])('no nudge %s', async (_n, o, now) => {

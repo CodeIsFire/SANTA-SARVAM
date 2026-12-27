@@ -2,7 +2,7 @@ import { type Context, Hono } from 'hono';
 import type { Lang, Tone } from '../../shared/types';
 import { getPerson, notFound, sarvamFor } from '../http';
 import { speak } from '../sarvam/speak';
-import { tomorrowEvening } from '../schedule';
+import { tomorrowNoon } from '../schedule';
 import type { AppEnv } from '../space';
 
 /** Registers text that may be spoken and returns the address of its audio. */
@@ -64,7 +64,7 @@ export const reminders = new Hono<AppEnv>()
   })
   .post('/:id/snooze', async (c) => {
     const r = await getReminder(c, c.req.param('id'));
-    const dueAt = tomorrowEvening(c.var.deps.now(), c.var.space.tz);
+    const dueAt = tomorrowNoon(c.var.deps.now(), c.var.space.tz);
     await c.env.DB.prepare("UPDATE reminders SET status = 'scheduled', attempts = 0, due_at = ? WHERE id = ?").bind(dueAt, r.id).run();
     return c.json({ dueAt });
   });

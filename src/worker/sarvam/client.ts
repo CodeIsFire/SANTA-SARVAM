@@ -33,9 +33,9 @@ export async function sarvam(cfg: SarvamConfig, method: string, path: string, bo
 
 interface Message { role: 'system' | 'user'; content: string }
 
-/** Sarvam 105B. Returns the reply text, or throws if it was cut off. */
+/** Sarvam 105B. Returns the reply text, or throws if it was cut off twice: now and then it gets stuck printing blanks. */
 export async function chat(cfg: SarvamConfig, messages: Message[], schema?: { name: string; schema: object }): Promise<string> {
-  const res = await sarvam(cfg, 'POST', '/v2/chat/completions', {
+  const body = {
     model: 'sarvam-105b',
     messages,
     temperature: 0.2,
@@ -44,10 +44,14 @@ export async function chat(cfg: SarvamConfig, messages: Message[], schema?: { na
     reasoning_effort: 'none',
     max_tokens: 2000,
     ...(schema && { response_format: { type: 'json_schema', json_schema: { ...schema, strict: true } } }),
-  });
+  };
+  return (await ask(cfg, body)) ?? (await ask(cfg, body)) ?? Promise.reject(new SarvamError('bad_output', 200));
+}
+
+async function ask(cfg: SarvamConfig, body: object): Promise<string | null> {
+  const res = await sarvam(cfg, 'POST', '/v2/chat/completions', body);
   const data = await res.json<{ choices?: { finish_reason?: string; message?: { content?: string | null } }[] }>();
   const choice = data.choices?.[0];
   const text = choice?.message?.content?.trim();
-  if (!text || choice?.finish_reason === 'length') throw new SarvamError('bad_output', 200);
-  return text;
+  return !text || choice?.finish_reason === 'length' ? null : text;
 }

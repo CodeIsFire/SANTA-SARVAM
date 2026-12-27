@@ -10,8 +10,12 @@ export interface DraftItem {
   text: string;
   /** YYYY-MM-DD */
   eventDate: string | null;
+  /** HH:MM, only when the note says one */
+  eventTime?: string | null;
   remind: 'before' | 'after';
   reminderLine: string;
+  /** The user wrote this line, so it is never reworded */
+  lineEdited?: boolean;
   followup: Followup;
   urgency: Urgency;
   tone: Tone;

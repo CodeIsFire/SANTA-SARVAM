@@ -1,4 +1,4 @@
-import { addDays, atHour, localDate } from './schedule';
+import { addDays, atNoon, localDate } from './schedule';
 import type { Space } from './space';
 
 const DAY = 86_400_000;
@@ -24,7 +24,7 @@ export async function addSample(db: D1Database, space: Space, now: number): Prom
       summary: 'Riya is nervous about her chemistry exam and has joined a badminton club.',
       ask: ['How is chemistry revision going?', 'How is the badminton club?'],
       items: [
-        { text: 'Chemistry exam', date: addDays(today, 3), urgency: 2, tone: 'encouraging', line: 'Riya has her chemistry exam tomorrow. Call and wish her luck.', due: atHour(addDays(today, 2), 19, space.tz) },
+        { text: 'Chemistry exam', date: addDays(today, 3), urgency: 2, tone: 'encouraging', line: 'Riya has her chemistry exam tomorrow. Call and wish her luck.', due: atNoon(addDays(today, 2), space.tz) },
         { text: 'Joined a badminton club', date: null, urgency: 0, tone: 'cheerful', line: '', due: null },
       ],
     },

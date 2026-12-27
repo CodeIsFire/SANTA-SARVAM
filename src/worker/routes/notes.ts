@@ -2,10 +2,11 @@ import { Hono } from 'hono';
 import { type Draft, type DraftItem, type Followup, TONES, type Urgency } from '../../shared/types';
 import { ApiError, badRequest, type Body, getPerson, int, LANGS, notFound, oneOf, readBody, sarvamFor, text } from '../http';
 import { SarvamError } from '../sarvam/client';
+import { rewordUpcoming } from '../reword';
 import { decide } from '../sarvam/decide';
 import { createJob, type Dictation, dictateClip, readJob } from '../sarvam/dictate';
 import { understand } from '../sarvam/understand';
-import { isDate, remindAt } from '../schedule';
+import { isDate, isTime, remindAt } from '../schedule';
 import type { AppEnv } from '../space';
 import { spoke } from './people';
 
@@ -25,11 +26,14 @@ function checkItem(v: unknown, now: number): DraftItem {
   if (typeof v !== 'object' || v === null) throw badRequest('item');
   const i = v as Body;
   if (i.eventDate !== null && !isDate(i.eventDate)) throw badRequest('date');
+  if (i.eventTime != null && !isTime(i.eventTime)) throw badRequest('time');
   return {
     text: text(i.text, 'text', 300),
     eventDate: i.eventDate as string | null,
+    eventTime: i.eventDate === null ? null : i.eventTime ?? null,
     remind: oneOf(i.remind, 'remind', ['before', 'after']),
     reminderLine: text(i.reminderLine, 'line', 500),
+    lineEdited: i.lineEdited === true,
     followup: oneOf<Followup>(i.followup, 'followup', ['yes', 'no', 'ask']),
     urgency: int(i.urgency, 'urgency', 0, 3) as Urgency,
     // A draft kept in the browser since before tones existed has none.
@@ -85,8 +89,10 @@ export const notes = new Hono<AppEnv>()
     const draft: Draft = {
       ...found,
       items: found.items.map((item, n) => {
-        const full = { ...item, ...decisions[n]! };
-        return { ...full, remindAt: remindAt(full, now, tz) };
+        const { askedAt, ...rest } = item;
+        const full = { ...rest, ...decisions[n]! };
+        // What the user asked for wins over every rule.
+        return askedAt === null ? { ...full, remindAt: remindAt(full, now, tz) } : { ...full, followup: 'yes', remindAt: askedAt };
       }),
     };
     return c.json(draft);
@@ -114,13 +120,13 @@ export const notes = new Hono<AppEnv>()
     for (const item of items) {
       const itemId = crypto.randomUUID();
       statements.push(
-        db.prepare('INSERT INTO items (id, space_id, person_id, note_id, text, event_date, urgency, tone, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-          .bind(itemId, space, person.id, id, item.text, item.eventDate, item.urgency, item.tone, now),
+        db.prepare('INSERT INTO items (id, space_id, person_id, note_id, text, event_date, event_time, urgency, tone, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)')
+          .bind(itemId, space, person.id, id, item.text, item.eventDate, item.eventTime, item.urgency, item.tone, now),
       );
       if (item.followup === 'yes' && item.remindAt !== null) {
         statements.push(
-          db.prepare("INSERT INTO reminders (id, space_id, person_id, item_id, kind, line, lang, tone, due_at) VALUES (?, ?, ?, ?, 'item', ?, ?, ?, ?)")
-            .bind(crypto.randomUUID(), space, person.id, itemId, item.reminderLine, lang, item.tone, item.remindAt),
+          db.prepare("INSERT INTO reminders (id, space_id, person_id, item_id, kind, line, line_edited, lang, tone, due_at) VALUES (?, ?, ?, ?, 'item', ?, ?, ?, ?, ?)")
+            .bind(crypto.randomUUID(), space, person.id, itemId, item.reminderLine, item.lineEdited ? 1 : 0, lang, item.tone, item.remindAt),
         );
       }
     }
@@ -129,6 +135,12 @@ export const notes = new Hono<AppEnv>()
     } catch (e) {
       // A second tap reuses the note id. The batch is all or nothing, so the first save stands.
       if (!(await saved())) throw e;
+      return c.json({ ok: true });
     }
+    // In the background: the note is already safe, and the old lines still work.
+    c.executionCtx.waitUntil(
+      rewordUpcoming(db, { key: c.env.SARVAM_API_KEY, fetch: c.var.deps.fetch }, c.var.space, person, lang, now)
+        .catch((e) => console.error('reword', e instanceof SarvamError ? e.status : 'failed')),
+    );
     return c.json({ ok: true });
   });

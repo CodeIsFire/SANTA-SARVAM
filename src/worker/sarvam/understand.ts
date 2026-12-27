@@ -1,8 +1,13 @@
 import type { DraftItem, Lang } from '../../shared/types';
-import { dayTable, isDate, matchWeekday } from '../schedule';
+import { delayFrom, timeFrom } from '../clock';
+import { addDays, atNoon, atTime, dayTable, isDate, matchWeekday } from '../schedule';
 import { chat, type SarvamConfig, SarvamError } from './client';
 
-export type FoundItem = Pick<DraftItem, 'text' | 'eventDate' | 'remind' | 'reminderLine'>;
+export interface FoundItem extends Pick<DraftItem, 'text' | 'eventDate' | 'remind' | 'reminderLine'> {
+  eventTime: string | null;
+  /** When the user asked to be reminded, in epoch ms, or null if they did not say */
+  askedAt: number | null;
+}
 export interface Understanding {
   summary: string;
   items: FoundItem[];
@@ -29,10 +34,13 @@ const schema = {
             text: string,
             day_words: string,
             event_date: string,
+            time_words: string,
+            remind_words: string,
+            remind_date: string,
             remind: { type: 'string', enum: ['before', 'after'] },
             reminder_line: string,
           },
-          required: ['text', 'day_words', 'event_date', 'remind', 'reminder_line'],
+          required: ['text', 'day_words', 'event_date', 'time_words', 'remind_words', 'remind_date', 'remind', 'reminder_line'],
           additionalProperties: false,
         },
       },
@@ -54,9 +62,12 @@ Return:
   - text: the fact in a few words.
   - day_words: for something still to come, the exact words in the note that say which day, copied letter for letter. Otherwise "".
   - event_date: YYYY-MM-DD for those words, read from the calendar. "" when day_words is "" or the day is unclear, such as "next week". Never guess.
+  - time_words: the exact words in the note that say what time it happens, with the part of the day if given, such as "at 5 pm" or "शाम 5 बजे". Otherwise "".
+  - remind_words: if the user says when to be reminded, or when they plan to call or check, copy those words exactly with the day and the time: "remind me tomorrow at 5", "check on him tonight", "मुझे शाम को याद दिलाना". Otherwise "". The time of the event itself does not belong here.
+  - remind_date: YYYY-MM-DD for the day in remind_words, read from the calendar. "" if it names no day.
   - remind: "before" to wish them well first (exam, interview, travel, wedding, birthday). "after" to ask how it went (doctor visit, medical test, surgery, repair) and for anything without a date.
   - reminder_line: one warm sentence telling the user what to do, such as "Wish Isha luck for her driving test tomorrow." Talk to the user about the person, never to the person. It must fit the moment it is heard:
-    "before" is heard the evening before, so the event is tomorrow and has not happened. Suggest wishing them well. Never ask how it went.
+    "before" is heard the day before, so the event is tomorrow and has not happened. Suggest wishing them well. Never ask how it went.
     "after" is heard once it is over. Suggest asking how it went.
     If something is still to come but its day is not known, ask whether the day is fixed. Never ask how it went.
     Match the feeling in the note: soft and simple for illness, worry or loss, glad for good news. Never add a feeling the note does not have. After a death, suggest being there for them, never a cheerful wish.
@@ -82,6 +93,30 @@ const plain = (s: string) => s.toLowerCase().replace(/\s+/g, ' ').trim();
 function eventDate(value: unknown, words: unknown, note: string, today: string): string | null {
   if (!filled(words) || !plain(note).includes(plain(words))) return null;
   return matchWeekday(isDate(value) && value >= today ? value : null, words, today);
+}
+
+const NAMES_A_DAY = /\b(today|tonight|tomorrow|day|week|\w+day|\d+(st|nd|rd|th))\b|\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|आज|कल|परसों|दिन|वार(?!\p{L})|तारीख|हफ़्ते|हफ्ते/iu;
+
+/** Days said relative to the event. Models miscount these. */
+const FROM_EVENT: [RegExp, number][] = [
+  [/\b(day|night|evening|morning) before\b|दिन पहले|रात पहले|शाम पहले/i, -1],
+  [/\bday after\b(?! tomorrow)|दिन बाद|अगले दिन/i, 1],
+  [/\b(that|same) (day|morning|afternoon|evening|night)\b|उस दिन|उसी दिन/i, 0],
+];
+
+/** When the user asked to be reminded, read only from words that are in the note. */
+function askedAt(i: Record<string, unknown>, event: string | null, note: string, now: number, tz: string, today: string): number | null {
+  const words = i.remind_words;
+  if (!filled(words) || !plain(note).includes(plain(words))) return null;
+  const delay = delayFrom(words);
+  if (delay) return now + delay;
+  const time = timeFrom(words);
+  const shift = event ? FROM_EVENT.find(([w]) => w.test(words)) : undefined;
+  const day = shift ? addDays(event!, shift[1]) : NAMES_A_DAY.test(words) ? eventDate(i.remind_date, words, note, today) : null;
+  if (!time) return day ? Math.max(now, atNoon(day, tz)) : null;
+  if (day ?? event) return Math.max(now, atTime((day ?? event)!, time, tz));
+  const at = atTime(today, time, tz);
+  return at > now ? at : atTime(addDays(today, 1), time, tz);
 }
 
 const filled = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
@@ -119,9 +154,12 @@ export async function understand(
     summary: raw.summary.trim(),
     items: unique(raw.items.filter((i) => filled(i?.text)), (i) => i.text)
       .slice(0, 6)
-      .map((i) => ({
+      .map((i) => ({ i, date: eventDate(i.event_date, i.day_words, input.note, today) }))
+      .map(({ i, date }) => ({
         text: i.text.trim(),
-        eventDate: eventDate(i.event_date, i.day_words, input.note, today),
+        eventDate: date,
+        eventTime: date && filled(i.time_words) && plain(input.note).includes(plain(i.time_words)) ? timeFrom(i.time_words) : null,
+        askedAt: askedAt(i, date, input.note, input.now, input.tz, today),
         remind: i.remind === 'before' ? 'before' : 'after',
         reminderLine: filled(i.reminder_line) ? i.reminder_line.trim() : `${input.person}: ${i.text.trim()}`,
       })),

@@ -35,7 +35,10 @@ function google() {
     events.set(path[2]!, r.body);
     return Response.json(r.body);
   });
-  return { ...f, g, events: () => [...g.calendars.values()].flatMap((c) => [...c.values()]) };
+  // Saving a note also asks Sarvam to reword reminders. Only what goes to Google is recorded here.
+  const fetcher = ((url: string, init?: RequestInit) =>
+    new URL(url).host === 'api.sarvam.ai' ? Promise.resolve(new Response('', { status: 500 })) : f.fetch(url, init)) as typeof fetch;
+  return { sent: f.sent, fetch: fetcher, g, events: () => [...g.calendars.values()].flatMap((c) => [...c.values()]) };
 }
 
 async function setup(over: { env?: object } = {}) {
@@ -136,7 +139,7 @@ describe('keeping the calendar in step', () => {
     await c.connect();
     await c.save();
     await c.call('POST', `/api/reminders/${(await c.person()).upcoming[0]!.id}/snooze`);
-    expect(c.events()).toMatchObject([{ start: { dateTime: '2026-12-27T13:30:00.000Z' } }]);
+    expect(c.events()).toMatchObject([{ start: { dateTime: '2026-12-27T06:30:00.000Z' } }]);
     await c.call('PATCH', `/api/people/${c.id}`, { name: 'Amma', lang: 'en', rhythmDays: 7 });
     expect(c.events()).toMatchObject([{ summary: 'Call Amma' }]);
   });

@@ -1,6 +1,6 @@
 # Better reminder times, a popup before dialling, and notes from calls
 
-Status: waiting for approval. Target phone: Samsung Galaxy S24. Submissions close 30 December 2026; no new features after the 29th.
+Status: approved 27 December 2026. Part 1 built. Target phone: Samsung Galaxy S24. Submissions close 30 December 2026; no new features after the 29th.
 
 ## Why
 
@@ -45,7 +45,7 @@ Reading aloud decides it: the first approach would talk over the call.
 
 Quiet hours (9 pm to 9 am) apply to every time the app chooses. An hour without am/pm or a word such as सुबह or शाम means 8 am to 7:59 pm. The review screen shows the resulting time and it stays editable. Reminders already saved keep their time.
 
-**Wording.** When a note is saved, one Sarvam 105B request rewrites the lines of that person's upcoming reminders. It receives their open items, recent notes and the exact time each reminder will be heard, and may mention only what matters then. This runs after saving, so saving never waits for it. If it fails, the old line stays. A line the user edited by hand is never rewritten. A changed line also clears its cached audio. Reminders are never cancelled automatically.
+**Wording.** When a note is saved, one Sarvam 105B request rewrites the lines of that person's upcoming reminders. It receives their open items and, for each reminder, whether every dated event will be over or still ahead when it is heard. Our code works that out, because the model compared dates wrongly. A line may mention only what matters then. This runs after saving, so saving never waits for it. If it fails, the old line stays. A line the user edited by hand is never rewritten. A changed line also clears its cached audio. Reminders are never cancelled automatically.
 
 ## Part 2. Android app: the popup
 

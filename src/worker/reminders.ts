@@ -1,7 +1,7 @@
 import type { Lang } from '../shared/types';
 import { googleKeys, retryCalendars } from './google';
 import { pushSender, type Subscription } from './push';
-import { isQuiet } from './schedule';
+import { canNudge } from './schedule';
 
 const DAY = 86_400_000;
 const PER_RUN = 20;
@@ -33,7 +33,7 @@ async function addNudges(db: D1Database, now: number): Promise<void> {
     )
     .bind(now)
     .all<{ id: string; name: string; lang: Lang; space_id: string; tz: string }>();
-  const ready = results.filter((p) => !isQuiet(now, p.tz)).slice(0, PER_RUN);
+  const ready = results.filter((p) => canNudge(now, p.tz)).slice(0, PER_RUN);
   if (!ready.length) return;
   // Only the run that wins this update adds the reminder.
   const won = await db

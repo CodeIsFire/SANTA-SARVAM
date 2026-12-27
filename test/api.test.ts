@@ -13,7 +13,7 @@ const draft = (over: Partial<Draft['items'][0]> = {}): Draft => ({
 });
 
 /** Answers as every Sarvam product would. */
-const sarvamFake = (over: { prism?: () => Response; dictate?: object } = {}) =>
+const sarvamFake = (over: { prism?: () => Response; dictate?: object; item?: object; lines?: (user: { reminders: { id: string }[] }) => unknown } = {}) =>
   fakeFetch((r) => {
     if (r.url.endsWith('/v2/dictate')) return Response.json({ text: 'Doctor on Thursday', degraded: null, ...over.dictate });
     if (r.url.includes('/v2/dictate/jobs')) {
@@ -22,9 +22,13 @@ const sarvamFake = (over: { prism?: () => Response; dictate?: object } = {}) =>
     }
     if (r.url.endsWith('/v2/systemone')) return over.prism?.() ?? Response.json({ answers: { follow_0: { noul: 0.9 }, urgency_0: { score: 2 }, tone_0: { choice: 'gentle', confidence: 0.9, probabilities: { gentle: 0.95 } } } });
     if (r.url.endsWith('/text-to-speech')) return Response.json({ audios: [btoa('sound')] });
-    const body = r.body as { response_format?: object };
+    const body = r.body as { response_format?: { json_schema: { name: string } }; messages: { content: string }[] };
+    if (body.response_format?.json_schema.name === 'reminder_lines') {
+      const user = JSON.parse(body.messages[1]!.content);
+      return chat(over.lines?.(user) ?? { lines: [] });
+    }
     return body.response_format
-      ? chat({ summary: 'Doctor soon', items: [{ text: 'Doctor visit', event_date: '2026-12-31', day_words: 'Thursday', remind: 'after', reminder_line: 'Ask Maa.' }], ask_next: [] })
+      ? chat({ summary: 'Doctor soon', items: [{ text: 'Doctor visit', event_date: '2026-12-31', day_words: 'Thursday', remind: 'after', reminder_line: 'Ask Maa.', ...over.item }], ask_next: [] })
       : chat('Maa has a doctor visit on Thursday.');
   });
 
@@ -106,7 +110,14 @@ describe('turning speech into a draft', () => {
   test('a note becomes items with a decision and a time', async () => {
     const c = await withMaa({ fetch: sarvamFake().fetch });
     const d = await (await c.call('POST', '/api/notes/understand', { personId: c.id, lang: 'en', text: 'Doctor on Thursday' })).json<Draft>();
-    expect(d.items).toEqual([{ text: 'Doctor visit', eventDate: '2026-12-31', remind: 'after', reminderLine: 'Ask Maa.', followup: 'yes', urgency: 2, tone: 'gentle', remindAt: ist('2026-12-31T19:00') }]);
+    expect(d.items).toEqual([{ text: 'Doctor visit', eventDate: '2026-12-31', eventTime: null, remind: 'after', reminderLine: 'Ask Maa.', followup: 'yes', urgency: 2, tone: 'gentle', remindAt: ist('2027-01-01T12:00') }]);
+  });
+
+  test('a time the user asked for wins, even if Prism would skip it', async () => {
+    const no = () => Response.json({ answers: { follow_0: { noul: 0.1 }, urgency_0: { score: 0 } } });
+    const c = await withMaa({ fetch: sarvamFake({ prism: no, item: { remind_words: 'remind me at 10 pm' } }).fetch });
+    const d = await (await c.call('POST', '/api/notes/understand', { personId: c.id, lang: 'en', text: 'Doctor on Thursday, remind me at 10 pm' })).json<Draft>();
+    expect(d.items[0]).toMatchObject({ followup: 'yes', remindAt: ist('2026-12-31T22:00') });
   });
 
   test('if Prism fails, the user is asked instead of losing the note', async () => {
@@ -162,9 +173,79 @@ describe('saving', () => {
     expect((await c.home()).due).toMatchObject([{ name: 'Maa', line: 'Ask Maa about the doctor.' }]);
   });
 
-  test.each([{ remindAt: 'soon' }, { remindAt: NOW + 500 * 86_400_000 }, { eventDate: '2026-02-31' }, { text: '' }, { urgency: 9 }, { tone: 'angry' }])('refuses %j', async (over) => {
+  test.each([{ remindAt: 'soon' }, { remindAt: NOW + 500 * 86_400_000 }, { eventDate: '2026-02-31' }, { eventTime: '25:00' }, { text: '' }, { urgency: 9 }, { tone: 'angry' }])('refuses %j', async (over) => {
     const c = await withMaa();
     expect((await c.save(draft(over as never))).status).toBe(400);
+  });
+});
+
+describe('lines are reworded after a save', () => {
+  const lines = async () => (await env.DB.prepare('SELECT line FROM reminders ORDER BY due_at').all<{ line: string }>()).results.map((r) => r.line);
+  const all = (line: string) => (u: { reminders: { id: string }[] }) => ({ lines: u.reminders.map((r) => ({ id: r.id, line })) });
+
+  test('from every open note, knowing when each is heard', async () => {
+    const f = sarvamFake({ lines: all('New line.') });
+    const c = await withMaa({ fetch: f.fetch });
+    await c.save(draft({ eventTime: '17:00' }));
+    await c.save(draft({ text: 'Knee is better', eventDate: null, remindAt: null, followup: 'no' }));
+    expect(await lines()).toEqual(['New line.']);
+    const sent = (f.sent.at(-1)!.body as { messages: { content: string }[] }).messages;
+    const user = JSON.parse(sent[1]!.content);
+    expect(user.reminders).toEqual([{ id: expect.any(String), about: 'Doctor visit', by_then: ['Doctor visit: was earlier today'] }]);
+    expect(JSON.stringify(user.facts)).toMatch(/Knee is better/);
+    expect(JSON.stringify(user.facts)).toMatch(/2026-12-31 at 17:00/);
+    expect(sent[0]!.content).not.toMatch(/Knee is better/);
+    // An old line that is wrong about time was sometimes copied.
+    expect(sent[1]!.content).not.toContain('Ask Maa about the doctor.');
+  });
+
+  test('old audio of a changed line is dropped', async () => {
+    let n = 0;
+    const c = await withMaa({ fetch: sarvamFake({ lines: (u) => all(`Line ${++n}`)(u) }).fetch });
+    await c.save();
+    const { id } = (await c.person()).upcoming[0]!;
+    await c.call('GET', `/api/reminders/${id}`);
+    await c.save(draft({ remindAt: null, followup: 'no' }));
+    const { audioUrl } = await (await c.call('GET', `/api/reminders/${id}`)).json<{ audioUrl: string }>();
+    expect((await env.DB.prepare('SELECT text FROM audio_cache WHERE key = ?').bind(audioUrl.split('/').pop()).first<{ text: string }>())!.text).toBe('Line 2');
+  });
+
+  test('a line changed by hand is kept', async () => {
+    const f = sarvamFake({ lines: all('New line.') });
+    const c = await withMaa({ fetch: f.fetch });
+    await c.save(draft({ lineEdited: true }));
+    expect(await lines()).toEqual(['Ask Maa about the doctor.']);
+    expect(f.sent).toHaveLength(0);
+  });
+
+  test.each([
+    ['Sarvam is down', () => { throw new Error('down'); }],
+    ['the reply is empty', () => ({ lines: [] })],
+    ['a line is blank', (u: { reminders: { id: string }[] }) => ({ lines: [{ id: u.reminders[0]!.id, line: ' ' }] })],
+    ['the reply names another reminder', () => ({ lines: [{ id: 'other', line: 'Hacked' }] })],
+  ])('the old line stays if %s', async (_name, reply) => {
+    const c = await withMaa({ fetch: sarvamFake({ lines: reply }).fetch });
+    expect((await c.save()).status).toBe(200);
+    expect(await lines()).toEqual(['Ask Maa about the doctor.']);
+  });
+
+  test('past the daily limit the note is still saved', async () => {
+    const f = sarvamFake({ lines: all('New line.') });
+    const c = await withMaa({ fetch: f.fetch });
+    await env.DB.prepare("INSERT INTO usage SELECT '2026-12-26', id, 60 FROM spaces").run();
+    expect((await c.save()).status).toBe(200);
+    expect(f.sent).toHaveLength(0);
+  });
+
+  test('a reminder finished meanwhile is left alone', async () => {
+    const f = sarvamFake({ lines: all('New line.') });
+    const slow = (async (...a: Parameters<typeof fetch>) => {
+      await env.DB.prepare("UPDATE reminders SET status = 'done'").run();
+      return f.fetch(...a);
+    }) as typeof fetch;
+    const c = await withMaa({ fetch: slow });
+    await c.save();
+    expect(await lines()).toEqual(['Ask Maa about the doctor.']);
   });
 });
 
@@ -182,10 +263,10 @@ describe('reminders', () => {
     expect((await c.person()).items).toEqual([]);
   });
 
-  test('tomorrow moves it to 7 pm tomorrow', async () => {
+  test('tomorrow moves it to noon tomorrow', async () => {
     const c = await due();
     await c.call('POST', `/api/reminders/${c.rid}/snooze`);
-    expect((await c.person()).upcoming).toMatchObject([{ id: c.rid, dueAt: ist('2026-12-27T19:00') }]);
+    expect((await c.person()).upcoming).toMatchObject([{ id: c.rid, dueAt: ist('2026-12-27T12:00') }]);
   });
 
   test('its audio is made once, then reused', async () => {
@@ -302,6 +383,8 @@ describe('before you call', () => {
 
   test('uses only this person, and is reused until something changes', async () => {
     const f = sarvamFake();
+    // Plain replies are briefs. Rewording asks for a schema.
+    const briefs = () => f.sent.filter((s) => !(s.body as { response_format?: object }).response_format);
     const c = await withMaa({ fetch: f.fetch });
     await c.save();
     const { id: riya } = await (await c.call('POST', '/api/people', { name: 'Riya', lang: 'en', rhythmDays: 7 })).json<{ id: string }>();
@@ -309,13 +392,13 @@ describe('before you call', () => {
     const first = await brief(c);
     expect(first.text).toBe('Maa has a doctor visit on Thursday.');
     expect(first.sources.map((s) => s.text)).toContain('Doctor visit');
-    expect(JSON.stringify(f.sent[0]!.body)).toContain('Doctor visit');
-    expect(JSON.stringify(f.sent[0]!.body)).not.toMatch(/Riya|exam/i);
+    expect(JSON.stringify(briefs()[0]!.body)).toContain('Doctor visit');
+    expect(JSON.stringify(briefs()[0]!.body)).not.toMatch(/Riya|exam/i);
     await brief(c);
-    expect(f.sent).toHaveLength(1);
+    expect(briefs()).toHaveLength(1);
     await c.save(draft({ text: 'New phone' }));
     await brief(c);
-    expect(f.sent).toHaveLength(2);
+    expect(briefs()).toHaveLength(2);
     expect((await (await c.call("GET", first.audioUrl)).arrayBuffer()).byteLength).toBe(5);
   });
 

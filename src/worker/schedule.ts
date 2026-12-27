@@ -3,7 +3,7 @@ import type { Urgency } from '../shared/types';
 const HOUR = 3_600_000;
 const QUIET_FROM = 21;
 const QUIET_UNTIL = 9;
-const EVENING = 19;
+const NOON = 12;
 
 function parts(t: number, tz: string) {
   const p = Object.fromEntries(
@@ -51,11 +51,23 @@ export function matchWeekday(date: string | null, words: string, today: string):
   return addDays(today, (said[0]! - weekday(today) + 7) % 7 || 7);
 }
 
-export const tomorrowEvening = (now: number, tz: string): number => atHour(addDays(localDate(now, tz), 1), EVENING, tz);
+export const atHour = (date: string, hour: number, tz: string): number => atTime(date, `${String(hour).padStart(2, '0')}:00`, tz);
+export const atNoon = (date: string, tz: string): number => atHour(date, NOON, tz);
+export const tomorrowNoon = (now: number, tz: string): number => atNoon(addDays(localDate(now, tz), 1), tz);
 
-/** The instant when clocks in `tz` show `hour`:00 on `date`. */
-export function atHour(date: string, hour: number, tz: string): number {
-  const wanted = Date.parse(`${date}T${String(hour).padStart(2, '0')}:00:00Z`);
+export const isTime = (v: unknown): v is string => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+
+/** Where an event lies at the moment `t`, in words, because models compare dates badly. */
+export function seenFrom(t: number, date: string, time: string | null, tz: string): string {
+  const days = Math.round((Date.parse(date) - Date.parse(localDate(t, tz))) / (24 * HOUR));
+  if (days === 0) return !time ? 'is today' : atTime(date, time, tz) <= t ? 'was earlier today' : 'is later today';
+  if (days > 0) return `is ${days === 1 ? 'tomorrow' : `in ${days} days`}, still ahead`;
+  return `was ${days === -1 ? 'yesterday' : `${-days} days ago`}`;
+}
+
+/** The instant when clocks in `tz` show `time` (HH:MM) on `date`. */
+export function atTime(date: string, time: string, tz: string): number {
+  const wanted = Date.parse(`${date}T${time}:00Z`);
   let t = wanted;
   // Two passes settle the offset, including next to a clock change.
   for (let i = 0; i < 2; i++) {
@@ -87,18 +99,36 @@ export function allowedSlot(t: number, tz: string): number {
   return atHour(hour >= QUIET_FROM ? addDays(date, 1) : date, QUIET_UNTIL, tz);
 }
 
+/** Nudges start at noon, like every reminder without a time of its own. */
+export const canNudge = (t: number, tz: string): boolean => {
+  const { hour } = parts(t, tz);
+  return hour >= NOON && hour < QUIET_FROM;
+};
+
+/** When to remind about an item if the user did not say when. */
 export function remindAt(
-  item: { eventDate: string | null; remind: 'before' | 'after'; urgency: Urgency },
+  item: { eventDate: string | null; eventTime?: string | null; remind: 'before' | 'after'; urgency: Urgency },
   now: number,
   tz: string,
 ): number | null {
-  const today = localDate(now, tz);
+  const { eventDate, eventTime } = item;
+  const starts = eventDate && eventTime ? atTime(eventDate, eventTime, tz) : null;
+  const noonIn = (days: number, from = localDate(now, tz)) => atNoon(addDays(from, days), tz);
   let due: number;
-  if (item.eventDate) {
-    due = atHour(item.remind === 'before' ? addDays(item.eventDate, -1) : item.eventDate, EVENING, tz);
+  if (eventDate && item.remind === 'before') {
+    due = noonIn(-1, eventDate);
+    if (due < now && starts) {
+      due = Math.max(starts - 2 * HOUR, atHour(eventDate, QUIET_UNTIL, tz));
+      // A wish that comes after the event is worse than one late at night.
+      if (due >= starts || due < now) return allowedSlot(now, tz) < starts ? allowedSlot(now, tz) : now;
+    }
+  } else if (eventDate) {
+    // Without a time, noon on the day itself could be before it happens.
+    due = starts ? starts + 2 * HOUR : noonIn(1, eventDate);
+    if (due < now) due = noonIn(1);
   } else if (item.urgency === 3) due = now + 2 * HOUR;
-  else if (item.urgency === 2) due = atHour(addDays(today, 1), EVENING, tz);
-  else if (item.urgency === 1) due = atHour(addDays(today, 4), EVENING, tz);
+  else if (item.urgency === 2) due = noonIn(1);
+  else if (item.urgency === 1) due = noonIn(4);
   else return null;
   return allowedSlot(Math.max(due, now), tz);
 }
