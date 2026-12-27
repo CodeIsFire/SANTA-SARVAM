@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import type { Urgency } from '../src/shared/types';
-import { allowedSlot, canNudge, dayTable, localDate, remindAt, seenFrom } from '../src/worker/schedule';
+import { allowedSlot, canNudge, dayTable, localDate, remindAt, taskAt } from '../src/worker/schedule';
 import { ist, NOW } from './helpers';
 
 const TZ = 'Asia/Kolkata';
@@ -62,8 +62,14 @@ test.each([['11:59', false], ['12:00', true], ['20:59', true], ['21:00', false]]
 });
 
 test.each([
-  ['2026-12-31', '17:00', 'was earlier today'], ['2026-12-31', '20:00', 'is later today'], ['2026-12-31', null, 'is today'],
-  ['2027-01-01', '09:00', 'is tomorrow, still ahead'], ['2027-01-04', null, 'is in 4 days, still ahead'], ['2026-12-30', null, 'was yesterday'], ['2026-12-28', '10:00', 'was 3 days ago'],
-])('seen from Thursday 7 pm, %s %s %s', (date, time, words) => {
-  expect(seenFrom(ist('2026-12-31T19:00'), date, time, TZ)).toBe(words);
+  ['2026-12-31', '17:00', 'It was earlier today and is over. Ask how it went.'],
+  ['2026-12-30', null, 'It was yesterday and is over. Ask how it went.'],
+  ['2026-12-28', '10:00', 'It was 3 days ago and is over. Ask how it went.'],
+  ['2026-12-31', '20:00', 'It is later today and has not happened. Wish them well or ask if they are ready.'],
+  ['2027-01-01', '09:00', 'It is tomorrow and has not happened. Wish them well or ask if they are ready.'],
+  ['2027-01-04', null, 'It is in 4 days and has not happened. Wish them well or ask if they are ready.'],
+  ['2026-12-31', null, 'It is today. Ask about it without saying whether it is over.'],
+  [null, null, 'Its day is not known. If it is still to come, ask whether they are ready for it. If it is how someone is, ask how they are now. Never say it has happened.'],
+])('on Thursday at 7 pm, for %s %s: %s', (date, time, words) => {
+  expect(taskAt(ist('2026-12-31T19:00'), date, time, TZ)).toBe(words);
 });

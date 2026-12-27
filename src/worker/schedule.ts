@@ -57,12 +57,14 @@ export const tomorrowNoon = (now: number, tz: string): number => atNoon(addDays(
 
 export const isTime = (v: unknown): v is string => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
 
-/** Where an event lies at the moment `t`, in words, because models compare dates badly. */
-export function seenFrom(t: number, date: string, time: string | null, tz: string): string {
+/** What a reminder heard at `t` should do. Decided here, because models compare dates badly. */
+export function taskAt(t: number, date: string | null, time: string | null, tz: string): string {
+  if (!date) return 'Its day is not known. If it is still to come, ask whether they are ready for it. If it is how someone is, ask how they are now. Never say it has happened.';
   const days = Math.round((Date.parse(date) - Date.parse(localDate(t, tz))) / (24 * HOUR));
-  if (days === 0) return !time ? 'is today' : atTime(date, time, tz) <= t ? 'was earlier today' : 'is later today';
-  if (days > 0) return `is ${days === 1 ? 'tomorrow' : `in ${days} days`}, still ahead`;
-  return `was ${days === -1 ? 'yesterday' : `${-days} days ago`}`;
+  if (days === 0 && !time) return 'It is today. Ask about it without saying whether it is over.';
+  const over = days < 0 || (days === 0 && atTime(date, time!, tz) <= t);
+  if (over) return `It was ${days === 0 ? 'earlier today' : days === -1 ? 'yesterday' : `${-days} days ago`} and is over. Ask how it went.`;
+  return `It is ${days === 0 ? 'later today' : days === 1 ? 'tomorrow' : `in ${days} days`} and has not happened. Wish them well or ask if they are ready.`;
 }
 
 /** The instant when clocks in `tz` show `time` (HH:MM) on `date`. */

@@ -2,19 +2,19 @@ import type { Lang } from '../shared/types';
 import { useQuota } from './limits';
 import type { SarvamConfig } from './sarvam/client';
 import { reword } from './sarvam/reword';
-import { localDate, seenFrom } from './schedule';
+import { localDate, taskAt } from './schedule';
 import type { Space } from './space';
 
 /** After a new note, brings the lines of this person's upcoming reminders up to date. On any problem the old lines stay. */
 export async function rewordUpcoming(db: D1Database, cfg: SarvamConfig, space: Space, person: { id: string; name: string }, lang: Lang, now: number): Promise<void> {
   const [upcoming, items] = await db.batch([
     db.prepare(
-      `SELECT r.id, r.line, r.due_at, i.text FROM reminders r JOIN items i ON i.id = r.item_id
+      `SELECT r.id, r.line, r.due_at, i.text, i.event_date, i.event_time FROM reminders r JOIN items i ON i.id = r.item_id
        WHERE r.person_id = ? AND r.space_id = ? AND r.status = 'scheduled' AND r.line_edited = 0 AND r.lang = ? AND r.due_at > ? ORDER BY r.due_at LIMIT 10`,
     ).bind(person.id, space.id, lang, now),
     db.prepare('SELECT text, event_date, event_time, created_at FROM items WHERE person_id = ? AND done = 0 ORDER BY created_at DESC, rowid DESC LIMIT 12').bind(person.id),
   ]);
-  const reminders = upcoming!.results as { id: string; line: string; due_at: number; text: string }[];
+  const reminders = upcoming!.results as { id: string; line: string; due_at: number; text: string; event_date: string | null; event_time: string | null }[];
   if (!reminders.length || !(await useQuota(db, space.id, now))) return;
   const open = items!.results as { text: string; event_date: string | null; event_time: string | null; created_at: number }[];
   const facts = open.map(
@@ -24,7 +24,7 @@ export async function rewordUpcoming(db: D1Database, cfg: SarvamConfig, space: S
     person: person.name, lang, facts,
     reminders: reminders.map((r) => ({
       id: r.id, about: r.text,
-      by_then: open.filter((i) => i.event_date).map((i) => `${i.text}: ${seenFrom(r.due_at, i.event_date!, i.event_time, space.tz)}`),
+      task: taskAt(r.due_at, r.event_date, r.event_time, space.tz),
     })),
   });
   const changed = reminders.filter((r) => lines.has(r.id) && lines.get(r.id) !== r.line);

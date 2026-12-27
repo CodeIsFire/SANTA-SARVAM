@@ -191,7 +191,7 @@ describe('lines are reworded after a save', () => {
     expect(await lines()).toEqual(['New line.']);
     const sent = (f.sent.at(-1)!.body as { messages: { content: string }[] }).messages;
     const user = JSON.parse(sent[1]!.content);
-    expect(user.reminders).toEqual([{ id: expect.any(String), about: 'Doctor visit', by_then: ['Doctor visit: was earlier today'] }]);
+    expect(user.reminders).toEqual([{ id: expect.any(String), about: 'Doctor visit', task: 'It was earlier today and is over. Ask how it went.' }]);
     expect(JSON.stringify(user.facts)).toMatch(/Knee is better/);
     expect(JSON.stringify(user.facts)).toMatch(/2026-12-31 at 17:00/);
     expect(sent[0]!.content).not.toMatch(/Knee is better/);
